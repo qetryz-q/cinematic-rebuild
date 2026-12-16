@@ -591,6 +591,10 @@
 
     function playStream(url, subtitles = []) {
       log("[PLAYER] play: ..." + url.slice(-55));
+      if (window.NativeApp) {
+        nativeFetch(url, "HEAD").then(r => log(`[PROBE] noRef=${r.status} err=${r.error||"none"}`));
+        nativeFetch(url, "HEAD", { "Referer": "https://rezka.ag/" }).then(r => log(`[PROBE] withRef=${r.status} err=${r.error||"none"}`));
+      }
       videoEl.onerror = async () => {
         log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
         if (window.NativeApp) {
