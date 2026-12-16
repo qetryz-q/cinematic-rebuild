@@ -401,10 +401,10 @@
       }
     }
 
-    async function loadTranslatorStream(postId, tid, isSeries, qRow) {
+    async function loadTranslatorStream(postId, tid, isSeries, qRow, mirror) {
       qRow.innerHTML = '<span style="color:var(--text-muted);font-size:13px">Загрузка потока...</span>';
       try {
-        const res = await fetch(`/api/rezka/stream?id=${postId}&tid=${tid}&series=${isSeries ? 1 : 0}`);
+        const res = await fetch(`/api/rezka/stream?id=${postId}&tid=${tid}&series=${isSeries ? 1 : 0}&mirror=${encodeURIComponent(mirror || "")}`);
         const data = await res.json();
         if (!data.ok || !data.streams || !data.streams.length) {
           qRow.innerHTML = `<span style="color:var(--text-muted);font-size:13px">${data.message || 'Поток недоступен'}</span>`;
@@ -459,10 +459,10 @@
           b.onclick = () => {
             trRow.querySelectorAll('.pill-btn').forEach(x => x.classList.remove('active'));
             b.classList.add('active');
-            loadTranslatorStream(info.postId, t.id, info.isSeries, qRow);
+            loadTranslatorStream(info.postId, t.id, info.isSeries, qRow, info.mirror);
           };
           trRow.appendChild(b);
-          if (idx === 0) loadTranslatorStream(info.postId, t.id, info.isSeries, qRow);
+          if (idx === 0) loadTranslatorStream(info.postId, t.id, info.isSeries, qRow, info.mirror);
         });
       } catch {
         playerPanel.innerHTML = '<div class="state-msg">Ошибка подключения к серверу.</div>';

@@ -1,5 +1,5 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
-const REZKA_MIRROR = "https://hdrezka.me";
+const REZKA_MIRRORS = ["https://hdrezka-home.tv", "https://rezka-ua.tv", "https://rezka.ag", "https://hdrezka.me"];
 const CACHE_VER = "v9";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
 
@@ -33,7 +33,7 @@ export default {
       if (!title) return Response.json({ error: "No title" }, { status: 400 });
 
       try {
-        const searchRes = await fetch(`${REZKA_MIRROR}/search/?do=search&subaction=search&q=${encodeURIComponent(title)}`, {
+        const searchRes = await fetch(`${REZKA_MIRRORS[0]}/search/?do=search&subaction=search&q=${encodeURIComponent(title)}`, {
           headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
         });
         const searchHtml = await searchRes.text();
@@ -57,24 +57,31 @@ export default {
 
         // Предпочитаем совпадение по году
         const best = (year && candidates.find(c => c.meta.includes(year))) || candidates[0];
-        const pageUrl = best.url.startsWith("http") ? best.url : `${REZKA_MIRROR}${best.url}`;
+        const relPath = best.url.replace(/^https?:\/\/[^/]+/, "");
+        let pageHtml = "", pageUrl = "", activeMirror = REZKA_MIRRORS[0], initMatch = null, trBlock = null, pageStatus = 0;
 
-        const pageRes = await fetch(pageUrl, {
-          headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
-        });
-        const pageHtml = await pageRes.text();
+        for (const mirror of REZKA_MIRRORS) {
+          try {
+            const tryUrl = `${mirror}${relPath}`;
+            const pageRes = await fetch(tryUrl, {
+              headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
+            });
+            const html = await pageRes.text();
+            const im = html.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
+            pageHtml = html; pageUrl = tryUrl; activeMirror = mirror; initMatch = im; pageStatus = pageRes.status;
+            trBlock = html.match(/<ul id="translators-list"[\s\S]*?<\/ul>/);
+            if (im) break;
+          } catch {}
+        }
 
         const isSeries = pageHtml.includes("initCDNSeriesEvents");
-        const initMatch = pageHtml.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
         const urlIdMatch = pageUrl.match(/\/(\d+)-/);
         const postId = (initMatch && initMatch[1]) || (pageHtml.match(/data-id="(\d+)"/) || [])[1] || (urlIdMatch && urlIdMatch[1]);
         const defaultTid = (initMatch && initMatch[2]) || "110";
 
         if (!postId) return Response.json({ found: false, debug: { pageUrl, pageLen: pageHtml.length } });
 
-        // Парсим список озвучек
         const translators = [];
-        const trBlock = pageHtml.match(/<ul id="translators-list"[\s\S]*?<\/ul>/);
         if (trBlock) {
           const liRegex = /<li[^>]*data-translator_id="(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
           let tm;
@@ -88,9 +95,9 @@ export default {
         }
 
         return Response.json({
-          found: true, postId, isSeries, translators, pageUrl,
+          found: true, postId, isSeries, translators, pageUrl, mirror: activeMirror,
           debug: {
-            pageStatus: pageRes.status,
+            pageStatus,
             pageLen: pageHtml.length,
             hasInit: Boolean(initMatch),
             hasTrList: Boolean(trBlock),
@@ -116,13 +123,14 @@ export default {
           ? `id=${id}&translator_id=${tid}&season=${season}&episode=${episode}&action=get_stream`
           : `id=${id}&translator_id=${tid}&action=get_movie`;
 
-        const res = await fetch(`${REZKA_MIRROR}/ajax/get_cdn_series/?t=${Date.now()}`, {
+        const activeMirror = url.searchParams.get("mirror") || REZKA_MIRRORS[0];
+        const res = await fetch(`${activeMirror}/ajax/get_cdn_series/?t=${Date.now()}`, {
           method: "POST",
           headers: {
             "User-Agent": UA,
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "X-Requested-With": "XMLHttpRequest",
-            "Referer": `${REZKA_MIRROR}/`,
+            "Referer": `${activeMirror}/`,
           },
           body,
         });
