@@ -1,5 +1,5 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
-const REZKA_MIRROR = "https://rezka.ag";
+const REZKA_MIRROR = "https://hdrezka.me";
 const CACHE_VER = "v9";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
 
@@ -87,7 +87,16 @@ export default {
           translators.push({ id: defaultTid, name: "Основная озвучка" });
         }
 
-        return Response.json({ found: true, postId, isSeries, translators, pageUrl });
+        return Response.json({
+          found: true, postId, isSeries, translators, pageUrl,
+          debug: {
+            pageStatus: pageRes.status,
+            pageLen: pageHtml.length,
+            hasInit: Boolean(initMatch),
+            hasTrList: Boolean(trBlock),
+            hasGeoBlock: pageHtml.includes("недоступно в вашем регионе") || pageHtml.includes("copyright")
+          }
+        });
       } catch (err) {
         return Response.json({ found: false, error: err.message });
       }
