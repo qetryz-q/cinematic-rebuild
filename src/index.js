@@ -1,7 +1,7 @@
 const KP_BASE = "https://kinopoiskapiunofficial.tech/api";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -11,34 +11,42 @@ export default {
 
     if (path.startsWith("/api/")) {
       if (!env.KP_API_KEY) {
-        return Response.json({ error: "KP_API_KEY не добавлен в Cloudflare" }, { status: 500 });
+        return Response.json({ error: "KP_API_KEY не добавлен" }, { status: 500 });
       }
 
+      // Проверяем кэш Cloudflare перед запросом к КиноПоиску
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+
       try {
-        // 1. Популярные фильмы для главной
+        let data;
+        let ttl = 3600; // по умолчанию 1 час
+
         if (path === "/api/home") {
           const type = url.searchParams.get("type") || "TOP_POPULAR_ALL";
           const page = url.searchParams.get("page") || "1";
-          const data = await kpFetch(`/v2.2/films/collections?type=${type}&page=${page}`, env.KP_API_KEY);
-          return Response.json(data);
-        }
-
-        // 2. Поиск по названию
-        if (path === "/api/search") {
+          data = await kpFetch(`/v2.2/films/collections?type=${type}&page=${page}`, env.KP_API_KEY);
+          ttl = 21600; // 6 часов
+        } else if (path === "/api/search") {
           const q = url.searchParams.get("q") || "";
           if (!q.trim()) return Response.json({ films: [] });
-          const data = await kpFetch(`/v2.1/films/search-by-keyword?keyword=${encodeURIComponent(q)}`, env.KP_API_KEY);
-          return Response.json(data);
-        }
-
-        // 3. Детали конкретного фильма
-        if (path.startsWith("/api/movie/")) {
+          data = await kpFetch(`/v2.1/films/search-by-keyword?keyword=${encodeURIComponent(q)}`, env.KP_API_KEY);
+          ttl = 3600; // 1 час
+        } else if (path.startsWith("/api/movie/")) {
           const id = path.replace("/api/movie/", "").trim();
-          const data = await kpFetch(`/v2.2/films/${id}`, env.KP_API_KEY);
-          return Response.json(data);
+          data = await kpFetch(`/v2.2/films/${id}`, env.KP_API_KEY);
+          ttl = 604800; // 7 дней
+        } else {
+          return Response.json({ error: "Unknown endpoint" }, { status: 404 });
         }
 
-        return Response.json({ error: "Unknown endpoint" }, { status: 404 });
+        const response = Response.json(data, {
+          headers: { "Cache-Control": `public, max-age=${ttl}` },
+        });
+        ctx.waitUntil(cache.put(cacheKey, response.clone()));
+        return response;
       } catch (err) {
         return Response.json({ error: err.message }, { status: 502 });
       }
