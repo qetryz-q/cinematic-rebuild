@@ -1,42 +1,15 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
-const CACHE_VER = "v8";
+const REZKA_MIRROR = "https://rezka.ag";
+const CACHE_VER = "v9";
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36";
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    if (path === "/api/rezka-test") {
-      const q = url.searchParams.get("q") || "Матрица";
-      const mirrors = [
-        "https://hdrezka.ag",
-        "https://rezka.ag",
-        "https://hdrezka.co",
-        "https://hdrezka.me",
-        "https://rezka-ua.tv"
-      ];
-      const results = await Promise.all(mirrors.map(async (m) => {
-        try {
-          const res = await fetch(`${m}/search/?do=search&subaction=search&q=${encodeURIComponent(q)}`, {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
-              "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
-            },
-            redirect: "follow"
-          });
-          const text = await res.text();
-          const hasResults = text.includes("b-content__inline_item");
-          const isBlocked = text.includes("Just a moment") || text.includes("cf-browser-verification");
-          return { mirror: m, status: res.status, hasResults, isBlocked, finalUrl: res.url };
-        } catch (e) {
-          return { mirror: m, error: e.message };
-        }
-      }));
-      return Response.json({ query: q, results });
-    }
-
     if (path === "/api/ping") {
-      return Response.json({ ok: true, build: CACHE_VER, engine: "tmdb", hasTmdb: Boolean(env.TMDB_API_KEY) });
+      return Response.json({ ok: true, build: CACHE_VER, engine: "tmdb+rezka", hasTmdb: Boolean(env.TMDB_API_KEY) });
     }
 
     if (path === "/api/img") {
@@ -53,51 +26,102 @@ export default {
       });
     }
 
-    // Поиск RU-балансеров (Alloha, Collaps, Kodik и др.) через Cloudflare Worker
-    if (path === "/api/players") {
-      const tmdb = url.searchParams.get("tmdb") || "";
+    // 1. Поиск фильма на Rezka и получение списка озвучек
+    if (path === "/api/rezka/info") {
       const title = url.searchParams.get("title") || "";
-      if (!tmdb && !title) return Response.json({ players: [] });
+      const year = url.searchParams.get("year") || "";
+      if (!title) return Response.json({ error: "No title" }, { status: 400 });
 
-      const cache = caches.default;
-      const cacheKey = new Request(`${url.origin}${url.pathname}${url.search}&_cv=${CACHE_VER}`);
-      const cached = await cache.match(cacheKey);
-      if (cached) return cached;
+      try {
+        const searchRes = await fetch(`${REZKA_MIRROR}/search/?do=search&subaction=search&q=${encodeURIComponent(title)}`, {
+          headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
+        });
+        const searchHtml = await searchRes.text();
 
-      let players = [];
-      const endpoints = [];
-      if (tmdb) endpoints.push(`https://kinobox.tv/api/players?tmdb=${encodeURIComponent(tmdb)}`);
-      if (title) endpoints.push(`https://kinobox.tv/api/players?title=${encodeURIComponent(title)}`);
+        // Ищем карточки в выдаче
+        const itemRegex = /<div class="b-content__inline_item"[^>]*data-url="([^"]+)"[\s\S]*?<div class="b-content__inline_item-link">[\s\S]*?<a[^>]*>([^<]+)<\/a>\s*<div>([^<]*)<\/div>/g;
+        const candidates = [];
+        let m;
+        while ((m = itemRegex.exec(searchHtml)) !== null) {
+          candidates.push({ url: m[1], name: m[2].trim(), meta: m[3].trim() });
+        }
 
-      for (const ep of endpoints) {
-        try {
-          const res = await fetch(ep, {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
-              "Referer": "https://kinobox.tv/",
-            },
-          });
-          if (!res.ok) continue;
-          const data = await res.json();
-          const list = Array.isArray(data) ? data : (data.data || []);
-          const valid = list
-            .filter(p => p && p.iframeUrl)
-            .map(p => ({
-              name: p.type || "Плеер",
-              url: p.iframeUrl.startsWith("//") ? `https:${p.iframeUrl}` : p.iframeUrl,
-            }));
-          if (valid.length) {
-            players = valid;
-            break;
+        if (!candidates.length) return Response.json({ found: false });
+
+        // Предпочитаем совпадение по году
+        const best = (year && candidates.find(c => c.meta.includes(year))) || candidates[0];
+        const pageUrl = best.url.startsWith("http") ? best.url : `${REZKA_MIRROR}${best.url}`;
+
+        const pageRes = await fetch(pageUrl, {
+          headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
+        });
+        const pageHtml = await pageRes.text();
+
+        const isSeries = pageHtml.includes("initCDNSeriesEvents");
+        const initMatch = pageHtml.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
+        const postId = initMatch ? initMatch[1] : (pageHtml.match(/data-id="(\d+)"/) || [])[1];
+        const defaultTid = initMatch ? initMatch[2] : "110";
+
+        if (!postId) return Response.json({ found: false });
+
+        // Парсим список озвучек
+        const translators = [];
+        const trBlock = pageHtml.match(/<ul id="translators-list"[\s\S]*?<\/ul>/);
+        if (trBlock) {
+          const liRegex = /<li[^>]*data-translator_id="(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
+          let tm;
+          while ((tm = liRegex.exec(trBlock[0])) !== null) {
+            const name = tm[2].replace(/<[^>]+>/g, "").trim();
+            if (name) translators.push({ id: tm[1], name });
           }
-        } catch {}
-      }
+        }
+        if (!translators.length) {
+          translators.push({ id: defaultTid, name: "Основная озвучка" });
+        }
 
-      const response = Response.json({ players }, {
-        headers: { "Cache-Control": "public, max-age=3600" },
-      });
-      ctx.waitUntil(cache.put(cacheKey, response.clone()));
-      return response;
+        return Response.json({ found: true, postId, isSeries, translators, pageUrl });
+      } catch (err) {
+        return Response.json({ found: false, error: err.message });
+      }
+    }
+
+    // 2. Получение прямых ссылок на видеопоток для выбранной озвучки
+    if (path === "/api/rezka/stream") {
+      const id = url.searchParams.get("id");
+      const tid = url.searchParams.get("tid");
+      const isSeries = url.searchParams.get("series") === "1";
+      const season = url.searchParams.get("s") || "1";
+      const episode = url.searchParams.get("e") || "1";
+      if (!id || !tid) return Response.json({ error: "Missing id/tid" }, { status: 400 });
+
+      try {
+        const body = isSeries
+          ? `id=${id}&translator_id=${tid}&season=${season}&episode=${episode}&action=get_stream`
+          : `id=${id}&translator_id=${tid}&action=get_movie`;
+
+        const res = await fetch(`${REZKA_MIRROR}/ajax/get_cdn_series/?t=${Date.now()}`, {
+          method: "POST",
+          headers: {
+            "User-Agent": UA,
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": `${REZKA_MIRROR}/`,
+          },
+          body,
+        });
+        const data = await res.json();
+        if (!data.success || !data.url) {
+          return Response.json({ ok: false, message: data.message || "Поток не найден" });
+        }
+
+        const decoded = decodeRezkaUrl(data.url);
+        const streams = parseStreams(decoded);
+        const subtitles = parseSubtitles(data.subtitle || "");
+
+        return Response.json({ ok: true, streams, subtitles });
+      } catch (err) {
+        return Response.json({ ok: false, error: err.message });
+      }
     }
 
     if (path.startsWith("/api/")) {
@@ -178,6 +202,53 @@ export default {
     return env.ASSETS.fetch(request);
   },
 };
+
+function decodeRezkaUrl(str) {
+  if (!str) return "";
+  if (!str.startsWith("#h")) return str;
+  let s = str.slice(2);
+  const trash = ["@", "#", "!", "^", "$"];
+  const codes = [];
+  for (const a of trash) {
+    for (const b of trash) {
+      codes.push(btoa(a + b));
+      for (const c of trash) codes.push(btoa(a + b + c));
+    }
+  }
+  s = s.replace(/\/\/_\/\//g, "");
+  for (const code of codes) {
+    if (s.includes(code)) s = s.split(code).join("");
+  }
+  try {
+    return atob(s);
+  } catch {
+    return "";
+  }
+}
+
+function parseStreams(decoded) {
+  const streams = [];
+  if (!decoded) return streams;
+  const parts = decoded.split(",");
+  for (const part of parts) {
+    const m = part.match(/^\[([^\]]+)\](.+)$/);
+    if (!m) continue;
+    const quality = m[1].trim();
+    const urls = m[2].split(" or ").map(u => u.trim()).filter(Boolean);
+    const hls = urls.find(u => u.includes(".m3u8")) || urls[0];
+    const mp4 = urls.find(u => u.includes(".mp4")) || "";
+    if (hls) streams.push({ quality, hls, mp4 });
+  }
+  return streams.reverse(); // Сначала высокое качество (1080p)
+}
+
+function parseSubtitles(subStr) {
+  if (!subStr || typeof subStr !== "string") return [];
+  return subStr.split(",").map(part => {
+    const m = part.match(/^\[([^\]]+)\](.+)$/);
+    return m ? { lang: m[1].trim(), url: m[2].trim() } : null;
+  }).filter(Boolean);
+}
 
 function mapItem(i, forcedMedia = null) {
   const media = forcedMedia || i.media_type || "movie";
