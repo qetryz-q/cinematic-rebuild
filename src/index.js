@@ -1,4 +1,5 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
+const CACHE_VER = "v3";
 
 export default {
   async fetch(request, env, ctx) {
@@ -6,15 +7,15 @@ export default {
     const path = url.pathname;
 
     if (path === "/api/ping") {
-      return Response.json({ ok: true, hasTmdb: Boolean(env.TMDB_API_KEY) });
+      return Response.json({ ok: true, build: CACHE_VER, hasTmdb: Boolean(env.TMDB_API_KEY) });
     }
 
-    // Прокси для постеров TMDB (работает быстро и без VPN)
     if (path === "/api/img") {
       const p = url.searchParams.get("p");
       if (!p) return new Response("Missing p", { status: 400 });
       const size = url.searchParams.get("s") || "w500";
       const imgRes = await fetch(`https://image.tmdb.org/t/p/${size}${p}`);
+      if (!imgRes.ok) return new Response("Not found", { status: 404 });
       return new Response(imgRes.body, {
         headers: {
           "Content-Type": imgRes.headers.get("Content-Type") || "image/jpeg",
@@ -29,7 +30,7 @@ export default {
       }
 
       const cache = caches.default;
-      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const cacheKey = new Request(`${url.origin}${url.pathname}${url.search}${url.search ? "&" : "?"}_cv=${CACHE_VER}`);
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
 
@@ -46,19 +47,29 @@ export default {
           else if (type === "TOP_250_MOVIES") { endpoint = "/movie/top_rated"; forcedMedia = "movie"; }
 
           const data = await tmdbFetch(endpoint, env.TMDB_API_KEY);
-          out = { items: (data.results || []).filter(i => i.media_type !== "person" && (i.poster_path || i.backdrop_path)).map(i => mapItem(i, forcedMedia)) };
-          ttl = 10800; // 3 часа
+          out = {
+            items: (data.results || [])
+              .filter(i => i.media_type !== "person" && i.poster_path)
+              .map(i => mapItem(i, forcedMedia)),
+          };
+          ttl = 10800;
         } else if (path === "/api/search") {
           const q = url.searchParams.get("q") || "";
           if (!q.trim()) return Response.json({ films: [] });
           const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(q)}`, env.TMDB_API_KEY);
-          out = { films: (data.results || []).filter(i => i.media_type !== "person" && (i.poster_path || i.backdrop_path)).map(i => mapItem(i)) };
+          out = {
+            films: (data.results || [])
+              .filter(i => i.media_type !== "person")
+              .map(i => mapItem(i)),
+          };
           ttl = 1800;
         } else if (path.startsWith("/api/movie/")) {
           const rawId = path.replace("/api/movie/", "").trim();
           const [media, id] = rawId.includes("-") ? rawId.split("-") : ["movie", rawId];
           const d = await tmdbFetch(`/${media}/${id}`, env.TMDB_API_KEY);
           out = {
+            tmdbId: Number(id),
+            mediaType: media,
             nameRu: d.title || d.name,
             posterUrl: d.poster_path ? `/api/img?s=w500&p=${d.poster_path}` : "",
             coverUrl: d.backdrop_path ? `/api/img?s=w780&p=${d.backdrop_path}` : "",
@@ -68,7 +79,7 @@ export default {
             genres: (d.genres || []).map(g => ({ genre: g.name })),
             description: d.overview || "Описание отсутствует.",
           };
-          ttl = 86400; // 24 часа
+          ttl = 86400;
         } else {
           return Response.json({ error: "Unknown endpoint" }, { status: 404 });
         }
@@ -89,10 +100,12 @@ export default {
 
 function mapItem(i, forcedMedia = null) {
   const media = forcedMedia || i.media_type || "movie";
+  const img = i.poster_path || i.backdrop_path || "";
   return {
     id: `${media}-${i.id}`,
+    tmdbId: i.id,
     nameRu: i.title || i.name || i.original_title || i.original_name || "Без названия",
-    posterUrlPreview: (i.poster_path || i.backdrop_path) ? `/api/img?s=w500&p=${i.poster_path || i.backdrop_path}` : "",
+    posterUrlPreview: img ? `/api/img?s=w500&p=${img}` : "",
     ratingKinopoisk: i.vote_average ? i.vote_average.toFixed(1) : "",
     year: (i.release_date || i.first_air_date || "").slice(0, 4),
   };

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0" rel="stylesheet" />
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js"></script>
+  <script src="https://kinobox.tv/kinobox.min.js"></script>
   <style>
     :root {
       --bg: #141218;
@@ -22,7 +22,6 @@
       --text: #e6e0e9;
       --text-muted: #cac4d0;
       --outline: #49454f;
-      --radius-lg: 24px;
       --radius-md: 16px;
       --radius-pill: 999px;
     }
@@ -34,7 +33,6 @@
     }
     .ms { font-family: 'Material Symbols Rounded'; font-size: 24px; line-height: 1; user-select: none; }
 
-    /* Top bar */
     header {
       position: sticky; top: 0; z-index: 20;
       background: rgba(20, 18, 24, 0.88); backdrop-filter: blur(16px);
@@ -42,6 +40,7 @@
     }
     .brand { font-size: 22px; font-weight: 700; letter-spacing: -0.3px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
     .brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+    .build-ver { margin-left: auto; font-size: 11px; font-weight: 500; color: var(--text-muted); opacity: 0.35; }
 
     .search-box {
       display: flex; align-items: center; gap: 10px;
@@ -59,28 +58,18 @@
     }
     .icon-btn:active { background: rgba(255,255,255,0.1); }
 
-    /* Chips */
-    .chips {
-      display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 4px;
-      scrollbar-width: none;
-    }
+    .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 4px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
     .chip {
       flex: 0 0 auto; border: 1px solid var(--outline); background: transparent;
       color: var(--text-muted); border-radius: 12px; padding: 8px 14px;
       font-size: 13px; font-weight: 500; cursor: pointer; transition: .2s;
     }
-    .chip.active {
-      background: var(--primary-container); color: var(--on-primary-container);
-      border-color: transparent;
-    }
+    .chip.active { background: var(--primary-container); color: var(--on-primary-container); border-color: transparent; }
 
-    /* Grid */
     main { padding: 12px 16px; }
     .section-title { font-size: 18px; font-weight: 600; margin: 8px 0 14px; }
-    .grid {
-      display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px;
-    }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
     @media (min-width: 600px) { .grid { grid-template-columns: repeat(4, 1fr); } }
     .card {
       background: var(--surface); border-radius: var(--radius-md);
@@ -88,7 +77,7 @@
       display: flex; flex-direction: column;
     }
     .card:active { transform: scale(0.97); }
-    .poster-wrap { position: relative; aspect-ratio: 2/3; background: var(--surface-high); }
+    .poster-wrap { position: relative; aspect-ratio: 2/3; background: var(--surface-high); display: grid; place-items: center; }
     .poster-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .badge {
       position: absolute; top: 8px; left: 8px;
@@ -103,7 +92,6 @@
     }
     .card-meta { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
 
-    /* Bottom Navigation M3 */
     nav.bottom-nav {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
       height: 76px; background: var(--surface);
@@ -116,14 +104,10 @@
       display: flex; flex-direction: column; align-items: center; gap: 4px;
       font-size: 12px; font-weight: 500; cursor: pointer; width: 84px;
     }
-    .nav-pill {
-      width: 64px; height: 32px; border-radius: var(--radius-pill);
-      display: grid; place-items: center; transition: .2s;
-    }
+    .nav-pill { width: 64px; height: 32px; border-radius: var(--radius-pill); display: grid; place-items: center; transition: .2s; }
     .nav-item.active { color: var(--text); }
     .nav-item.active .nav-pill { background: var(--primary-container); color: var(--on-primary-container); }
 
-    /* Movie Sheet / Modal */
     .sheet {
       position: fixed; inset: 0; z-index: 50; background: var(--bg);
       overflow-y: auto; transform: translateY(100%); transition: transform .28s cubic-bezier(.2,0,0,1);
@@ -135,11 +119,7 @@
       content: ""; position: absolute; inset: 0;
       background: linear-gradient(to top, var(--bg) 5%, rgba(20,18,24,0.3) 55%, rgba(20,18,24,0.6) 100%);
     }
-    .sheet-back {
-      position: absolute; top: 16px; left: 16px; z-index: 2;
-      background: rgba(20,18,24,0.65); backdrop-filter: blur(8px);
-      width: 44px; height: 44px;
-    }
+    .sheet-back { position: absolute; top: 16px; left: 16px; z-index: 2; background: rgba(20,18,24,0.65); backdrop-filter: blur(8px); width: 44px; height: 44px; }
     .sheet-body { padding: 0 20px 40px; margin-top: -54px; position: relative; z-index: 2; }
     .sheet-title { font-size: 26px; font-weight: 700; margin: 0 0 8px; line-height: 1.2; }
     .sheet-meta { color: var(--text-muted); font-size: 14px; margin-bottom: 18px; }
@@ -158,37 +138,29 @@
     .btn-tonal.saved { background: var(--primary-container); color: var(--on-primary-container); }
     .sheet-desc { font-size: 15px; line-height: 1.55; color: var(--text-muted); margin: 0; }
 
-    /* Custom M3 Player */
+    /* Player Overlay */
     .player-overlay {
       position: fixed; inset: 0; z-index: 80; background: #000;
-      display: none; flex-direction: column; justify-content: center;
+      display: none; flex-direction: column;
     }
     .player-overlay.open { display: flex; }
-    .player-overlay video { width: 100%; height: 100%; object-fit: contain; }
-    .player-ui {
-      position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
-      background: linear-gradient(rgba(0,0,0,.65), transparent 28%, transparent 72%, rgba(0,0,0,.8));
-      padding: 16px; transition: opacity .25s;
+    .player-bar {
+      display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+      background: var(--surface); border-bottom: 1px solid rgba(255,255,255,0.08);
     }
-    .player-ui.hidden { opacity: 0; pointer-events: none; }
-    .player-top { display: flex; align-items: center; gap: 12px; }
-    .player-title { font-size: 16px; font-weight: 500; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .player-center { display: flex; justify-content: center; align-items: center; gap: 28px; }
-    .play-fab {
-      width: 68px; height: 68px; border-radius: 22px; border: none;
-      background: var(--primary); color: var(--on-primary);
-      display: grid; place-items: center; cursor: pointer;
-    }
-    .player-bottom { display: flex; flex-direction: column; gap: 8px; }
-    .seek { width: 100%; accent-color: var(--primary); height: 6px; }
-    .time-row { display: flex; justify-content: space-between; font-size: 12px; color: #ddd; }
+    .player-title { font-size: 15px; font-weight: 500; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .player-stage { flex: 1; position: relative; background: #000; }
+    .kinobox_player { width: 100%; height: 100%; }
 
     .state-msg { text-align: center; color: var(--text-muted); padding: 48px 16px; font-size: 15px; }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand"><span class="dot"></span>Cinematic Rebuild</div>
+    <div class="brand">
+      <span class="dot"></span>Cinematic Rebuild
+      <span class="build-ver">v0.3</span>
+    </div>
     <div class="search-box">
       <span class="ms" style="color:var(--text-muted)">search</span>
       <input id="searchInput" type="search" placeholder="Найти фильм или сериал..." />
@@ -220,7 +192,6 @@
     </button>
   </nav>
 
-  <!-- Карточка фильма -->
   <div class="sheet" id="sheet">
     <div class="sheet-hero">
       <button class="icon-btn sheet-back" id="closeSheet"><span class="ms">arrow_back</span></button>
@@ -237,24 +208,12 @@
     </div>
   </div>
 
-  <!-- Кастомный M3 плеер -->
   <div class="player-overlay" id="playerOverlay">
-    <video id="video" playsinline></video>
-    <div class="player-ui" id="playerUi">
-      <div class="player-top">
-        <button class="icon-btn" id="closePlayer"><span class="ms">arrow_back</span></button>
-        <div class="player-title" id="playerTitle"></div>
-      </div>
-      <div class="player-center">
-        <button class="icon-btn" id="rewBtn"><span class="ms" style="font-size:32px">replay_10</span></button>
-        <button class="play-fab" id="playPauseBtn"><span class="ms" style="font-size:36px">pause</span></button>
-        <button class="icon-btn" id="fwdBtn"><span class="ms" style="font-size:32px">forward_10</span></button>
-      </div>
-      <div class="player-bottom">
-        <input type="range" class="seek" id="seekBar" min="0" max="100" value="0" />
-        <div class="time-row"><span id="curTime">0:00</span><span id="durTime">0:00</span></div>
-      </div>
+    <div class="player-bar">
+      <button class="icon-btn" id="closePlayer"><span class="ms">arrow_back</span></button>
+      <div class="player-title" id="playerTitle"></div>
     </div>
+    <div class="player-stage" id="playerStage"></div>
   </div>
 
   <script>
@@ -269,17 +228,17 @@
     let currentType = 'TOP_POPULAR_ALL';
     let currentMovie = null;
     let searchTimer = null;
-    let hls = null;
 
     const getFavs = () => JSON.parse(localStorage.getItem('cr_favs') || '[]');
     const saveFavs = (list) => localStorage.setItem('cr_favs', JSON.stringify(list));
 
     function normalizeItem(m) {
       return {
-        id: m.kinopoiskId || m.filmId || m.id,
-        title: m.nameRu || m.nameOriginal || m.nameEn || 'Без названия',
-        poster: m.posterUrlPreview || m.posterUrl || '',
-        rating: m.ratingKinopoisk || m.rating || '',
+        id: m.id,
+        tmdbId: m.tmdbId || Number(String(m.id).split('-')[1]) || null,
+        title: m.nameRu || 'Без названия',
+        poster: m.posterUrlPreview || '',
+        rating: m.ratingKinopoisk || '',
         year: m.year || ''
       };
     }
@@ -298,8 +257,10 @@
         card.className = 'card';
         card.innerHTML = `
           <div class="poster-wrap">
-            ${m.poster ? `<img loading="lazy" src="${m.poster}" alt="">` : `<div style="height:100%;display:grid;place-items:center;color:var(--text-muted)"><span class="ms" style="font-size:48px">movie</span></div>`}
-            ${m.rating && m.rating !== 'null' ? `<span class="badge">★ ${m.rating}</span>` : ''}
+            ${m.poster
+              ? `<img loading="lazy" src="${m.poster}" alt="" onerror="this.outerHTML='<span class=ms style=font-size:44px;opacity:.3>movie</span>'">`
+              : `<span class="ms" style="font-size:44px;opacity:.3">movie</span>`}
+            ${m.rating && m.rating !== '0.0' ? `<span class="badge">★ ${m.rating}</span>` : ''}
           </div>
           <div class="card-info">
             <div class="card-title">${m.title}</div>
@@ -337,7 +298,6 @@
       }
     }
 
-    // Chips
     chipsWrap.addEventListener('click', (e) => {
       const btn = e.target.closest('.chip');
       if (!btn) return;
@@ -348,7 +308,6 @@
       loadHome(currentType);
     });
 
-    // Search
     searchInput.addEventListener('input', () => {
       const q = searchInput.value.trim();
       clearSearch.style.display = q ? 'grid' : 'none';
@@ -364,7 +323,6 @@
     });
     clearSearch.onclick = () => { searchInput.value = ''; searchInput.dispatchEvent(new Event('input')); };
 
-    // Bottom Nav
     document.querySelectorAll('.nav-item').forEach(btn => {
       btn.onclick = () => {
         document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
@@ -382,14 +340,9 @@
       };
     });
 
-    // Movie Sheet
     const sheet = document.getElementById('sheet');
     const favBtn = document.getElementById('favBtn');
-
-    function updateFavBtn(id) {
-      const saved = getFavs().some(f => f.id === id);
-      favBtn.classList.toggle('saved', saved);
-    }
+    const updateFavBtn = (id) => favBtn.classList.toggle('saved', getFavs().some(f => f.id === id));
 
     async function openMovie(id, preview) {
       currentMovie = preview;
@@ -403,11 +356,12 @@
       try {
         const res = await fetch(`/api/movie/${id}`);
         const d = await res.json();
+        currentMovie = { ...preview, tmdbId: d.tmdbId || preview.tmdbId, title: d.nameRu || preview.title };
         document.getElementById('sheetImg').src = d.coverUrl || d.posterUrl || preview.poster;
         const genres = (d.genres || []).map(g => g.genre).slice(0, 3).join(', ');
         const len = d.filmLength ? `${d.filmLength} мин` : '';
         document.getElementById('sheetMeta').textContent = [d.year, d.ratingKinopoisk ? `★ ${d.ratingKinopoisk}` : '', len, genres].filter(Boolean).join(' • ');
-        document.getElementById('sheetDesc').textContent = d.description || d.shortDescription || 'Описание отсутствует.';
+        document.getElementById('sheetDesc').textContent = d.description || 'Описание отсутствует.';
       } catch {
         document.getElementById('sheetDesc').textContent = 'Не удалось загрузить описание.';
       }
@@ -417,58 +371,39 @@
     favBtn.onclick = () => {
       if (!currentMovie) return;
       let favs = getFavs();
-      if (favs.some(f => f.id === currentMovie.id)) {
-        favs = favs.filter(f => f.id !== currentMovie.id);
-      } else {
-        favs.unshift(currentMovie);
-      }
+      if (favs.some(f => f.id === currentMovie.id)) favs = favs.filter(f => f.id !== currentMovie.id);
+      else favs.unshift(currentMovie);
       saveFavs(favs);
       updateFavBtn(currentMovie.id);
       if (currentTab === 'fav') renderGrid(favs);
     };
 
-    // Custom M3 Player (тестовый HLS-поток до подключения источника видео)
+    // Реальный плеер (Kinobox)
     const playerOverlay = document.getElementById('playerOverlay');
-    const video = document.getElementById('video');
-    const playerUi = document.getElementById('playerUi');
-    const playPauseBtn = document.getElementById('playPauseBtn');
-    const seekBar = document.getElementById('seekBar');
-    const fmt = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+    const playerStage = document.getElementById('playerStage');
 
     document.getElementById('watchBtn').onclick = () => {
-      document.getElementById('playerTitle').textContent = currentMovie.title + ' (тест плеера)';
+      if (!currentMovie) return;
+      document.getElementById('playerTitle').textContent = currentMovie.title;
+      playerStage.innerHTML = '<div class="kinobox_player"></div>';
       playerOverlay.classList.add('open');
-      const testStream = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
-      if (hls) hls.destroy();
-      if (Hls.isSupported()) {
-        hls = new Hls();
-        hls.loadSource(testStream);
-        hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => video.play());
+
+      if (typeof kbox === 'function') {
+        kbox('.kinobox_player', {
+          search: {
+            tmdb: currentMovie.tmdbId || undefined,
+            title: currentMovie.title
+          }
+        });
       } else {
-        video.src = testStream;
-        video.play();
+        playerStage.innerHTML = '<div class="state-msg">Не удалось загрузить плеер (проверьте VPN или блокировщик рекламы).</div>';
       }
     };
 
     document.getElementById('closePlayer').onclick = () => {
-      video.pause();
-      if (hls) { hls.destroy(); hls = null; }
       playerOverlay.classList.remove('open');
+      playerStage.innerHTML = '';
     };
-    playPauseBtn.onclick = () => video.paused ? video.play() : video.pause();
-    video.onplay = () => playPauseBtn.innerHTML = '<span class="ms" style="font-size:36px">pause</span>';
-    video.onpause = () => playPauseBtn.innerHTML = '<span class="ms" style="font-size:36px">play_arrow</span>';
-    document.getElementById('rewBtn').onclick = () => video.currentTime = Math.max(0, video.currentTime - 10);
-    document.getElementById('fwdBtn').onclick = () => video.currentTime = Math.min(video.duration || 0, video.currentTime + 10);
-    video.ontimeupdate = () => {
-      if (!video.duration) return;
-      seekBar.value = (video.currentTime / video.duration) * 100;
-      document.getElementById('curTime').textContent = fmt(video.currentTime);
-      document.getElementById('durTime').textContent = fmt(video.duration);
-    };
-    seekBar.oninput = () => { if (video.duration) video.currentTime = (seekBar.value / 100) * video.duration; };
-    video.onclick = () => playerUi.classList.toggle('hidden');
 
     loadHome(currentType);
   </script>
