@@ -6,6 +6,26 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/proxy") {
+      const target = url.searchParams.get("url");
+      if (!target || !/^https?:\/\//.test(target)) return new Response("Bad url", { status: 400 });
+      const headers = new Headers({
+        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36",
+        "Referer": "https://rezka.ag/"
+      });
+      const range = request.headers.get("Range");
+      if (range) headers.set("Range", range);
+      const upstream = await fetch(target, { headers, redirect: "follow" });
+      const resHeaders = new Headers();
+      for (const h of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+        const v = upstream.headers.get(h);
+        if (v) resHeaders.set(h, v);
+      }
+      resHeaders.set("Access-Control-Allow-Origin", "*");
+      return new Response(upstream.body, { status: upstream.status, headers: resHeaders });
+    }
+
     const path = url.pathname;
 
     if (path === "/api/ping") {

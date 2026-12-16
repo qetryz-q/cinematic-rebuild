@@ -590,19 +590,10 @@
     const videoEl = document.getElementById('videoEl');
 
     function playStream(url, subtitles = []) {
-      log("[PLAYER] play: ..." + url.slice(-55));
-      if (window.NativeApp) {
-        nativeFetch(url, "HEAD").then(r => log(`[PROBE] noRef=${r.status} err=${r.error||"none"}`));
-        nativeFetch(url, "HEAD", { "Referer": "https://rezka.ag/" }).then(r => log(`[PROBE] withRef=${r.status} err=${r.error||"none"}`));
-      }
-      videoEl.onerror = async () => {
-        log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
-        if (window.NativeApp) {
-          const r1 = await nativeFetch(url, "HEAD");
-          const r2 = await nativeFetch(url, "HEAD", { "Referer": "https://rezka.ag/" });
-          log(`[PLAYER] probe noRef=${r1.status} (${r1.error||"ok"}) | withRef=${r2.status} (${r2.error||"ok"})`);
-        }
-      };
+      const streamUrl = url.startsWith("http") ? "/api/proxy?url=" + encodeURIComponent(url) : url;
+      log("[PLAYER] proxy play: ..." + url.slice(-45));
+      videoEl.onerror = () => log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
+      url = streamUrl;
       const keepTime = videoEl.currentTime || 0;
       if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
       videoEl.innerHTML = '';
