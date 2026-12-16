@@ -1,0 +1,8 @@
+{
+  "name": "cinematic-rebuild",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "wrangler": "latest"
+  }
+}
