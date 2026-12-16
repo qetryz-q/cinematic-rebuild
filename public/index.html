@@ -364,13 +364,16 @@
           if (!im) continue;
           const isSeries = html.includes("initCDNSeriesEvents");
           const translators = [];
-          const trBlock = html.match(/<ul id="translators-list"[\s\S]*?<\/ul>/);
-          if (trBlock) {
-            const liRe = /<li[^>]*data-translator_id="(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
-            let tm;
-            while ((tm = liRe.exec(trBlock[0])) !== null) {
-              const name = tm[2].replace(/<[^>]+>/g, "").trim();
-              if (name) translators.push({ id: tm[1], name });
+          const trBlock = html.match(/<ul[^>]*id=["']translators-list["'][\s\S]*?<\/ul>/i);
+          const trSource = trBlock ? trBlock[0] : html;
+          const liRe = /<li[^>]*data-translator_id=["'](\d+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+          let tm;
+          const seenTr = new Set();
+          while ((tm = liRe.exec(trSource)) !== null) {
+            const name = tm[2].replace(/<[^>]+>/g, "").trim();
+            if (name && !seenTr.has(tm[1])) {
+              seenTr.add(tm[1]);
+              translators.push({ id: tm[1], name });
             }
           }
           if (!translators.length) translators.push({ id: im[2], name: "Основная озвучка" });
@@ -402,8 +405,11 @@
       for (const part of decoded.split(",")) {
         const m = part.match(/^\[([^\]]+)\](.+)$/);
         if (!m) continue;
-        const urls = m[2].split(" or ").map(u => u.trim()).filter(Boolean);
-        streams.push({ quality: m[1].trim(), hls: urls.find(u => u.includes(".m3u8")) || urls[0], mp4: urls.find(u => u.includes(".mp4")) || "" });
+        const rawQ = m[1].trim();
+        if (rawQ.includes("<") || /ultra|2k|4k/i.test(rawQ)) continue;
+        const urls = m[2].split(" or ").map(u => u.trim()).filter(u => u.startsWith("http"));
+        if (!urls.length) continue;
+        streams.push({ quality: rawQ, hls: urls.find(u => u.includes(".m3u8")) || urls[0], mp4: urls.find(u => u.includes(".mp4")) || "" });
       }
       const subtitles = (typeof data.subtitle === "string" ? data.subtitle.split(",") : []).map(p => {
         const m = p.match(/^\[([^\]]+)\](.+)$/);
