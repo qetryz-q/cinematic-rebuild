@@ -590,8 +590,15 @@
     const videoEl = document.getElementById('videoEl');
 
     function playStream(url, subtitles = []) {
-      log("[PLAYER] play: " + url.slice(0, 90));
-      videoEl.onerror = () => log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
+      log("[PLAYER] play: ..." + url.slice(-55));
+      videoEl.onerror = async () => {
+        log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
+        if (window.NativeApp) {
+          const r1 = await nativeFetch(url, "HEAD");
+          const r2 = await nativeFetch(url, "HEAD", { "Referer": "https://rezka.ag/" });
+          log(`[PLAYER] probe noRef=${r1.status} (${r1.error||"ok"}) | withRef=${r2.status} (${r2.error||"ok"})`);
+        }
+      };
       const keepTime = videoEl.currentTime || 0;
       if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
       videoEl.innerHTML = '';
