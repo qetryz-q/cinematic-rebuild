@@ -141,7 +141,7 @@
   <header>
     <div class="brand">
       <span class="dot"></span>Cinematic Rebuild
-      <span class="build-ver">v0.9</span>
+      <button id="logsBtn" class="icon-btn" style="margin-left:auto" title="Логи"><span class="ms" style="font-size:20px;opacity:.6">bug_report</span></button><span class="build-ver" id="buildVer" style="margin-left:4px">v1.0</span>
     </div>
     <div class="search-box">
       <span class="ms" style="color:var(--text-muted)">search</span>
@@ -203,7 +203,202 @@
     </div>
   </div>
 
+  
+  <div id="updateBar" style="display:none;position:fixed;top:12px;left:12px;right:12px;z-index:95;background:var(--primary-container);color:var(--on-primary-container);padding:12px 16px;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.5);align-items:center;gap:12px">
+    <div style="flex:1">
+      <div style="font-weight:700;font-size:14px" id="updTitle">Доступно обновление</div>
+      <div style="font-size:12px;opacity:.85" id="updSub">Нажмите для загрузки</div>
+    </div>
+    <button id="updBtn" style="border:0;background:var(--primary);color:var(--on-primary);padding:8px 14px;border-radius:999px;font-weight:700;font-size:13px;cursor:pointer">Обновить</button>
+  </div>
+
+  <div id="logsModal" style="display:none;position:fixed;inset:0;z-index:99;background:var(--bg);flex-direction:column">
+    <div class="player-bar">
+      <button class="icon-btn" id="closeLogs"><span class="ms">close</span></button>
+      <div class="player-title">Логи приложения</div>
+      <button id="copyLogsBtn" class="pill-btn" style="padding:6px 12px">Копировать</button>
+    </div>
+    <pre id="logsContent" style="flex:1;margin:0;padding:12px;overflow:auto;font-size:11px;line-height:1.4;color:#b8f2c2;white-space:pre-wrap;word-break:break-all"></pre>
+  </div>
+
   <script>
+    
+    // === Logs ===
+    const appLogs = [];
+    function log(msg) {
+      const line = `[${new Date().toTimeString().slice(0,8)}] ${msg}`;
+      appLogs.push(line);
+      if (appLogs.length > 200) appLogs.shift();
+      const el = document.getElementById("logsContent");
+      if (el) el.textContent = appLogs.join("\n");
+    }
+    document.getElementById("logsBtn").onclick = () => {
+      document.getElementById("logsContent").textContent = appLogs.join("\n") || "Логов пока нет";
+      document.getElementById("logsModal").style.display = "flex";
+    };
+    document.getElementById("closeLogs").onclick = () => document.getElementById("logsModal").style.display = "none";
+    document.getElementById("copyLogsBtn").onclick = () => {
+      const txt = appLogs.join("\n");
+      if (window.NativeApp) window.NativeApp.copyText(txt);
+      else navigator.clipboard?.writeText(txt);
+      document.getElementById("copyLogsBtn").textContent = "Скопировано!";
+      setTimeout(() => document.getElementById("copyLogsBtn").textContent = "Копировать", 1500);
+    };
+
+    // === Native Fetch Bridge (обход CORS и геоблока Cloudflare) ===
+    const nativePending = {};
+    window.__nativeResolve = (id, b64) => {
+      const fn = nativePending[id];
+      if (!fn) return;
+      delete nativePending[id];
+      try {
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        fn(JSON.parse(new TextDecoder("utf-8").decode(bytes)));
+      } catch (e) { fn({ status: 0, error: e.message }); }
+    };
+    function nativeFetch(url, method = "GET", headers = {}, body = "") {
+      return new Promise((resolve) => {
+        const id = "r" + Math.random().toString(36).slice(2);
+        nativePending[id] = resolve;
+        window.NativeApp.fetchAsync(id, url, method, JSON.stringify(headers), body);
+      });
+    }
+
+    // === Auto-Update from GitHub Releases ===
+    const GH_REPO = "qetryz-q/cinematic-rebuild";
+    window.__onUpdateProgress = (pct, state) => {
+      const sub = document.getElementById("updSub");
+      const btn = document.getElementById("updBtn");
+      if (pct < 0) {
+        sub.textContent = "Ошибка: " + state;
+        btn.disabled = false;
+        log("Update error: " + state);
+      } else if (state === "installing") {
+        sub.textContent = "100% — запуск установщика...";
+        log("Update downloaded 100%, launching installer");
+      } else {
+        sub.textContent = `Загрузка: ${pct}%`;
+        btn.textContent = `${pct}%`;
+      }
+    };
+
+    async function checkAppUpdate() {
+      if (!window.NativeApp) return;
+      const curVer = window.NativeApp.getVersion();
+      document.getElementById("buildVer").textContent = "APK v" + curVer;
+      log("App started. Native APK v" + curVer);
+      try {
+        const res = await nativeFetch(`https://api.github.com/repos/${GH_REPO}/releases/latest`);
+        if (res.status !== 200) { log("Update check status: " + res.status); return; }
+        const rel = JSON.parse(res.body);
+        const latest = (rel.tag_name || "").replace(/^v/, "");
+        const apk = (rel.assets || []).find(a => a.name.endsWith(".apk"));
+        log(`GitHub latest: ${latest} (current: ${curVer})`);
+        if (latest && latest !== curVer && apk) {
+          const bar = document.getElementById("updateBar");
+          document.getElementById("updTitle").textContent = `Доступна версия v${latest}`;
+          bar.style.display = "flex";
+          document.getElementById("updBtn").onclick = () => {
+            document.getElementById("updBtn").disabled = true;
+            log("Downloading APK: " + apk.browser_download_url);
+            window.NativeApp.downloadAndInstall(apk.browser_download_url);
+          };
+        }
+      } catch (e) { log("Update check failed: " + e.message); }
+    }
+    checkAppUpdate();
+
+    // === Прямой парсер Rezka внутри APK (с IP телефона) ===
+    const APK_MIRRORS = ["https://rezka.ag", "https://hdrezka.me", "https://hdrezka-home.tv", "https://rezka-ua.tv"];
+
+    function decodeRezkaLocal(str) {
+      if (!str || !str.startsWith("#h")) return str || "";
+      let s = str.slice(2).replace(/\/\/_\/\//g, "");
+      const trash = ["@", "#", "!", "^", "$"];
+      for (const a of trash) for (const b of trash) {
+        const c2 = btoa(a + b); if (s.includes(c2)) s = s.split(c2).join("");
+        for (const c of trash) { const c3 = btoa(a + b + c); if (s.includes(c3)) s = s.split(c3).join(""); }
+      }
+      try { return atob(s); } catch { return ""; }
+    }
+
+    async function fetchRezkaInfoSmart(title, year) {
+      if (!window.NativeApp) {
+        const r = await fetch(`/api/rezka/info?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || "")}`);
+        return r.json();
+      }
+      log(`[APK] Поиск Rezka: ${title} (${year})`);
+      for (const mirror of APK_MIRRORS) {
+        try {
+          const sRes = await nativeFetch(`${mirror}/search/?do=search&subaction=search&q=${encodeURIComponent(title)}`);
+          log(`[APK] ${mirror} search status=${sRes.status} len=${(sRes.body||"").length}`);
+          if (sRes.status !== 200 || !sRes.body) continue;
+          const chunks = sRes.body.split('b-content__inline_item"').slice(1);
+          const cands = [];
+          for (const ch of chunks) {
+            const u = ch.match(/data-url="([^"]+)"/) || ch.match(/b-content__inline_item-link[\s\S]*?<a[^>]+href="([^"]+)"/);
+            if (u) cands.push({ url: u[1], meta: ch.slice(0, 800).replace(/<[^>]+>/g, " ") });
+          }
+          if (!cands.length) continue;
+          const best = (year && cands.find(c => c.meta.includes(year))) || cands[0];
+          const pageUrl = best.url.startsWith("http") ? best.url : mirror + best.url;
+          const pRes = await nativeFetch(pageUrl);
+          const html = pRes.body || "";
+          const im = html.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
+          log(`[APK] page status=${pRes.status} len=${html.length} hasInit=${Boolean(im)}`);
+          if (!im) continue;
+          const isSeries = html.includes("initCDNSeriesEvents");
+          const translators = [];
+          const trBlock = html.match(/<ul id="translators-list"[\s\S]*?<\/ul>/);
+          if (trBlock) {
+            const liRe = /<li[^>]*data-translator_id="(\d+)"[^>]*>([\s\S]*?)<\/li>/g;
+            let tm;
+            while ((tm = liRe.exec(trBlock[0])) !== null) {
+              const name = tm[2].replace(/<[^>]+>/g, "").trim();
+              if (name) translators.push({ id: tm[1], name });
+            }
+          }
+          if (!translators.length) translators.push({ id: im[2], name: "Основная озвучка" });
+          log(`[APK] Найдено озвучек: ${translators.length}`);
+          return { found: true, postId: im[1], isSeries, translators, mirror };
+        } catch (e) { log(`[APK] ${mirror} err: ${e.message}`); }
+      }
+      return { found: false };
+    }
+
+    async function fetchRezkaStreamSmart(postId, tid, isSeries, mirror) {
+      if (!window.NativeApp) {
+        const r = await fetch(`/api/rezka/stream?id=${postId}&tid=${tid}&series=${isSeries ? 1 : 0}&mirror=${encodeURIComponent(mirror || "")}`);
+        return r.json();
+      }
+      const body = isSeries
+        ? `id=${postId}&translator_id=${tid}&season=1&episode=1&action=get_stream`
+        : `id=${postId}&translator_id=${tid}&action=get_movie`;
+      const res = await nativeFetch(`${mirror}/ajax/get_cdn_series/?t=${Date.now()}`, "POST", {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": mirror + "/"
+      }, body);
+      log(`[APK] stream tid=${tid} status=${res.status}`);
+      const data = JSON.parse(res.body || "{}");
+      if (!data.success || !data.url) return { ok: false, message: data.message || "Поток не найден" };
+      const decoded = decodeRezkaLocal(data.url);
+      const streams = [];
+      for (const part of decoded.split(",")) {
+        const m = part.match(/^\[([^\]]+)\](.+)$/);
+        if (!m) continue;
+        const urls = m[2].split(" or ").map(u => u.trim()).filter(Boolean);
+        streams.push({ quality: m[1].trim(), hls: urls.find(u => u.includes(".m3u8")) || urls[0], mp4: urls.find(u => u.includes(".mp4")) || "" });
+      }
+      const subtitles = (typeof data.subtitle === "string" ? data.subtitle.split(",") : []).map(p => {
+        const m = p.match(/^\[([^\]]+)\](.+)$/);
+        return m ? { lang: m[1].trim(), url: m[2].trim() } : null;
+      }).filter(Boolean);
+      return { ok: true, streams: streams.reverse(), subtitles };
+    }
+
     const grid = document.getElementById('grid');
     const statusMsg = document.getElementById('statusMsg');
     const sectionTitle = document.getElementById('sectionTitle');
@@ -404,8 +599,7 @@
     async function loadTranslatorStream(postId, tid, isSeries, qRow, mirror) {
       qRow.innerHTML = '<span style="color:var(--text-muted);font-size:13px">Загрузка потока...</span>';
       try {
-        const res = await fetch(`/api/rezka/stream?id=${postId}&tid=${tid}&series=${isSeries ? 1 : 0}&mirror=${encodeURIComponent(mirror || "")}`);
-        const data = await res.json();
+        const data = await fetchRezkaStreamSmart(postId, tid, isSeries, mirror);
         if (!data.ok || !data.streams || !data.streams.length) {
           qRow.innerHTML = `<span style="color:var(--text-muted);font-size:13px">${data.message || 'Поток недоступен'}</span>`;
           return;
@@ -435,8 +629,7 @@
       playerOverlay.classList.add('open');
 
       try {
-        const res = await fetch(`/api/rezka/info?title=${encodeURIComponent(currentMovie.title)}&year=${encodeURIComponent(currentMovie.year || '')}`);
-        const info = await res.json();
+        const info = await fetchRezkaInfoSmart(currentMovie.title, currentMovie.year);
 
         if (!info.found) {
           playerPanel.innerHTML = '<div class="state-msg">Фильм пока не найден на сервере озвучек.</div>';
