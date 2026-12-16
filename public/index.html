@@ -258,6 +258,13 @@
         fn(JSON.parse(new TextDecoder("utf-8").decode(bytes)));
       } catch (e) { fn({ status: 0, error: e.message }); }
     };
+    function nativeFetchWithJs(url) {
+      return new Promise((resolve) => {
+        const id = "j" + Math.random().toString(36).slice(2);
+        nativePending[id] = resolve;
+        window.NativeApp.fetchPageWithJs(id, url);
+      });
+    }
     function nativeFetch(url, method = "GET", headers = {}, body = "") {
       return new Promise((resolve) => {
         const id = "r" + Math.random().toString(36).slice(2);
@@ -344,8 +351,13 @@
           if (!cands.length) continue;
           const best = (year && cands.find(c => c.meta.includes(year))) || cands[0];
           const pageUrl = best.url.startsWith("http") ? best.url : mirror + best.url;
-          const pRes = await nativeFetch(pageUrl);
-          const html = pRes.body || "";
+          let pRes = await nativeFetch(pageUrl);
+          let html = pRes.body || "";
+          if ((html.includes("Anubis") || html.includes("не бот")) && window.NativeApp.fetchPageWithJs) {
+            log(`[APK] Обход Anubis через скрытый WebView...`);
+            pRes = await nativeFetchWithJs(pageUrl);
+            html = pRes.body || "";
+          }
           const im = html.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
           const snippet = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
           log(`[APK] page status=${pRes.status} len=${html.length} hasInit=${Boolean(im)} | ${snippet}`);

@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
@@ -23,12 +25,15 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var webView: WebView
+    private lateinit var scraperWebView: WebView
     private lateinit var rootLayout: FrameLayout
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private val executor = Executors.newCachedThreadPool()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val appUrl = "https://cinematic-rebuild.savostam11.workers.dev"
+    private val commonUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,8 +41,20 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.parseColor("#141218")
         window.navigationBarColor = Color.parseColor("#141218")
 
+        CookieManager.getInstance().setAcceptCookie(true)
+
         rootLayout = FrameLayout(this)
         rootLayout.setBackgroundColor(Color.parseColor("#141218"))
+
+        // Скрытый WebView для автоматического прохождения JS-проверки Anubis
+        scraperWebView = WebView(this).apply {
+            alpha = 0f
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.userAgentString = commonUa
+            webViewClient = WebViewClient()
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(scraperWebView, true)
 
         webView = WebView(this)
         webView.setBackgroundColor(Color.parseColor("#141218"))
@@ -46,15 +63,15 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-            userAgentString = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+            userAgentString = commonUa
         }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
 
         webView.addJavascriptInterface(NativeBridge(), "NativeApp")
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val host = request?.url?.host ?: return true
-                // Блокируем любые рекламные редиректы на сторонние домены
                 return !(host.endsWith("workers.dev") || host == "localhost")
             }
         }
@@ -78,6 +95,7 @@ class MainActivity : Activity() {
             }
         }
 
+        rootLayout.addView(scraperWebView, FrameLayout.LayoutParams(1, 1))
         rootLayout.addView(webView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -98,6 +116,11 @@ class MainActivity : Activity() {
 
     private fun evalJs(js: String) {
         runOnUiThread { webView.evaluateJavascript(js, null) }
+    }
+
+    private fun resolveNative(reqId: String, out: JSONObject) {
+        val b64 = Base64.encodeToString(out.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        evalJs("window.__nativeResolve && window.__nativeResolve('$reqId', '$b64')")
     }
 
     inner class NativeBridge {
@@ -122,7 +145,9 @@ class MainActivity : Activity() {
                         instanceFollowRedirects = true
                         connectTimeout = 15000
                         readTimeout = 15000
-                        setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36")
+                        setRequestProperty("User-Agent", commonUa)
+                        val cookie = CookieManager.getInstance().getCookie(urlStr)
+                        if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
                     }
                     if (headersJson.isNotBlank()) {
                         val h = JSONObject(headersJson)
@@ -142,8 +167,43 @@ class MainActivity : Activity() {
                     out.put("status", 0)
                     out.put("error", e.message ?: "Network error")
                 }
-                val b64 = Base64.encodeToString(out.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-                evalJs("window.__nativeResolve && window.__nativeResolve('$reqId', '$b64')")
+                resolveNative(reqId, out)
+            }
+        }
+
+        @JavascriptInterface
+        fun fetchPageWithJs(reqId: String, urlStr: String) {
+            runOnUiThread {
+                var finished = false
+                var attempts = 0
+                scraperWebView.loadUrl(urlStr)
+
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (finished) return
+                        attempts++
+                        scraperWebView.evaluateJavascript("document.documentElement ? document.documentElement.outerHTML : ''") { raw ->
+                            if (finished) return@evaluateJavascript
+                            val html = try {
+                                if (raw != null && raw.startsWith("\"")) JSONObject("{\"v\":$raw}").getString("v") else ""
+                            } catch (_: Exception) { "" }
+
+                            val ready = html.contains("initCDNMoviesEvents") || html.contains("initCDNSeriesEvents")
+                            if (ready || attempts >= 22) {
+                                finished = true
+                                CookieManager.getInstance().flush()
+                                val out = JSONObject()
+                                out.put("status", if (html.isNotEmpty()) 200 else 0)
+                                out.put("url", scraperWebView.url ?: urlStr)
+                                out.put("body", html)
+                                resolveNative(reqId, out)
+                            } else {
+                                mainHandler.postDelayed(this, 700)
+                            }
+                        }
+                    }
+                }
+                mainHandler.postDelayed(poll, 1200)
             }
         }
 
