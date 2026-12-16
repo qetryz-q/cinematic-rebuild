@@ -366,7 +366,7 @@
           const translators = [];
           const trBlock = html.match(/<ul[^>]*id=["']translators-list["'][\s\S]*?<\/ul>/i);
           const trSource = trBlock ? trBlock[0] : html;
-          const liRe = /<li[^>]*data-translator_id=["'](\d+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+          const liRe = /<(?:li|a|option|div)[^>]*data-translator_id=["'](\d+)["'][^>]*>([\s\S]*?)<\/(?:li|a|option|div)>/gi;
           let tm;
           const seenTr = new Set();
           while ((tm = liRe.exec(trSource)) !== null) {
@@ -377,6 +377,10 @@
             }
           }
           if (!translators.length) translators.push({ id: im[2], name: "Основная озвучка" });
+          if (translators.length <= 1) {
+            const idxT = html.indexOf("translator");
+            if (idxT > -1) log("[APK] tr-html: " + html.slice(Math.max(0, idxT - 40), idxT + 200).replace(/\s+/g, " "));
+          }
           log(`[APK] Найдено озвучек: ${translators.length}`);
           return { found: true, postId: im[1], isSeries, translators, mirror };
         } catch (e) { log(`[APK] ${mirror} err: ${e.message}`); }
@@ -586,6 +590,8 @@
     const videoEl = document.getElementById('videoEl');
 
     function playStream(url, subtitles = []) {
+      log("[PLAYER] play: " + url.slice(0, 90));
+      videoEl.onerror = () => log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
       const keepTime = videoEl.currentTime || 0;
       if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
       videoEl.innerHTML = '';
@@ -602,6 +608,7 @@
         hlsInstance = new Hls();
         hlsInstance.loadSource(url);
         hlsInstance.attachMedia(videoEl);
+        hlsInstance.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) log("[PLAYER] HLS fatal: " + d.type + " " + d.details); });
         hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
           if (keepTime > 5) videoEl.currentTime = keepTime;
           videoEl.play().catch(() => {});
@@ -631,10 +638,10 @@
           b.onclick = () => {
             qRow.querySelectorAll('.pill-btn').forEach(x => x.classList.remove('active'));
             b.classList.add('active');
-            playStream(s.hls || s.mp4, data.subtitles || []);
+            playStream(s.mp4 || s.hls, data.subtitles || []);
           };
           qRow.appendChild(b);
-          if (idx === 0) playStream(s.hls || s.mp4, data.subtitles || []);
+          if (idx === 0) playStream(s.mp4 || s.hls, data.subtitles || []);
         });
       } catch {
         qRow.innerHTML = '<span style="color:var(--text-muted);font-size:13px">Ошибка загрузки потока</span>';
