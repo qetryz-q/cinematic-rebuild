@@ -6,6 +6,35 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    if (path === "/api/rezka-test") {
+      const q = url.searchParams.get("q") || "Матрица";
+      const mirrors = [
+        "https://hdrezka.ag",
+        "https://rezka.ag",
+        "https://hdrezka.co",
+        "https://hdrezka.me",
+        "https://rezka-ua.tv"
+      ];
+      const results = await Promise.all(mirrors.map(async (m) => {
+        try {
+          const res = await fetch(`${m}/search/?do=search&subaction=search&q=${encodeURIComponent(q)}`, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+              "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
+            },
+            redirect: "follow"
+          });
+          const text = await res.text();
+          const hasResults = text.includes("b-content__inline_item");
+          const isBlocked = text.includes("Just a moment") || text.includes("cf-browser-verification");
+          return { mirror: m, status: res.status, hasResults, isBlocked, finalUrl: res.url };
+        } catch (e) {
+          return { mirror: m, error: e.message };
+        }
+      }));
+      return Response.json({ query: q, results });
+    }
+
     if (path === "/api/ping") {
       return Response.json({ ok: true, build: CACHE_VER, engine: "tmdb", hasTmdb: Boolean(env.TMDB_API_KEY) });
     }
