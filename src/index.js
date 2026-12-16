@@ -1,5 +1,5 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
-const CACHE_VER = "v3";
+const CACHE_VER = "v4";
 
 export default {
   async fetch(request, env, ctx) {
@@ -7,7 +7,7 @@ export default {
     const path = url.pathname;
 
     if (path === "/api/ping") {
-      return Response.json({ ok: true, build: CACHE_VER, hasTmdb: Boolean(env.TMDB_API_KEY) });
+      return Response.json({ ok: true, build: CACHE_VER, engine: "tmdb", hasTmdb: Boolean(env.TMDB_API_KEY) });
     }
 
     if (path === "/api/img") {
@@ -37,6 +37,7 @@ export default {
       try {
         let out;
         let ttl = 3600;
+        const today = new Date().toISOString().slice(0, 10);
 
         if (path === "/api/home") {
           const type = url.searchParams.get("type") || "TOP_POPULAR_ALL";
@@ -49,7 +50,11 @@ export default {
           const data = await tmdbFetch(endpoint, env.TMDB_API_KEY);
           out = {
             items: (data.results || [])
-              .filter(i => i.media_type !== "person" && i.poster_path)
+              .filter(i => {
+                const date = i.release_date || i.first_air_date || "";
+                const title = i.title || i.name || i.original_title || i.original_name;
+                return i.media_type !== "person" && i.poster_path && title && (!date || date <= today);
+              })
               .map(i => mapItem(i, forcedMedia)),
           };
           ttl = 10800;
@@ -59,7 +64,7 @@ export default {
           const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(q)}`, env.TMDB_API_KEY);
           out = {
             films: (data.results || [])
-              .filter(i => i.media_type !== "person")
+              .filter(i => i.media_type !== "person" && (i.title || i.name || i.original_title || i.original_name))
               .map(i => mapItem(i)),
           };
           ttl = 1800;
@@ -70,7 +75,7 @@ export default {
           out = {
             tmdbId: Number(id),
             mediaType: media,
-            nameRu: d.title || d.name,
+            nameRu: d.title || d.name || d.original_title || d.original_name,
             posterUrl: d.poster_path ? `/api/img?s=w500&p=${d.poster_path}` : "",
             coverUrl: d.backdrop_path ? `/api/img?s=w780&p=${d.backdrop_path}` : "",
             year: (d.release_date || d.first_air_date || "").slice(0, 4),
@@ -104,7 +109,8 @@ function mapItem(i, forcedMedia = null) {
   return {
     id: `${media}-${i.id}`,
     tmdbId: i.id,
-    nameRu: i.title || i.name || i.original_title || i.original_name || "Без названия",
+    mediaType: media,
+    nameRu: i.title || i.name || i.original_title || i.original_name,
     posterUrlPreview: img ? `/api/img?s=w500&p=${img}` : "",
     ratingKinopoisk: i.vote_average ? i.vote_average.toFixed(1) : "",
     year: (i.release_date || i.first_air_date || "").slice(0, 4),
