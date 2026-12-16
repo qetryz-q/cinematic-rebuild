@@ -46,13 +46,13 @@ export default {
           else if (type === "TOP_250_MOVIES") { endpoint = "/movie/top_rated"; forcedMedia = "movie"; }
 
           const data = await tmdbFetch(endpoint, env.TMDB_API_KEY);
-          out = { items: (data.results || []).filter(i => i.media_type !== "person").map(i => mapItem(i, forcedMedia)) };
+          out = { items: (data.results || []).filter(i => i.media_type !== "person" && (i.poster_path || i.backdrop_path)).map(i => mapItem(i, forcedMedia)) };
           ttl = 10800; // 3 часа
         } else if (path === "/api/search") {
           const q = url.searchParams.get("q") || "";
           if (!q.trim()) return Response.json({ films: [] });
           const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(q)}`, env.TMDB_API_KEY);
-          out = { films: (data.results || []).filter(i => i.media_type !== "person").map(i => mapItem(i)) };
+          out = { films: (data.results || []).filter(i => i.media_type !== "person" && (i.poster_path || i.backdrop_path)).map(i => mapItem(i)) };
           ttl = 1800;
         } else if (path.startsWith("/api/movie/")) {
           const rawId = path.replace("/api/movie/", "").trim();
@@ -92,7 +92,7 @@ function mapItem(i, forcedMedia = null) {
   return {
     id: `${media}-${i.id}`,
     nameRu: i.title || i.name || i.original_title || i.original_name || "Без названия",
-    posterUrlPreview: i.poster_path ? `/api/img?s=w500&p=${i.poster_path}` : "",
+    posterUrlPreview: (i.poster_path || i.backdrop_path) ? `/api/img?s=w500&p=${i.poster_path || i.backdrop_path}` : "",
     ratingKinopoisk: i.vote_average ? i.vote_average.toFixed(1) : "",
     year: (i.release_date || i.first_air_date || "").slice(0, 4),
   };

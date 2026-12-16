@@ -298,7 +298,7 @@
         card.className = 'card';
         card.innerHTML = `
           <div class="poster-wrap">
-            <img loading="lazy" src="${m.poster}" alt="">
+            ${m.poster ? `<img loading="lazy" src="${m.poster}" alt="">` : `<div style="height:100%;display:grid;place-items:center;color:var(--text-muted)"><span class="ms" style="font-size:48px">movie</span></div>`}
             ${m.rating && m.rating !== 'null' ? `<span class="badge">★ ${m.rating}</span>` : ''}
           </div>
           <div class="card-info">
