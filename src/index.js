@@ -38,15 +38,22 @@ export default {
         });
         const searchHtml = await searchRes.text();
 
-        // Ищем карточки в выдаче
-        const itemRegex = /<div class="b-content__inline_item"[^>]*data-url="([^"]+)"[\s\S]*?<div class="b-content__inline_item-link">[\s\S]*?<a[^>]*>([^<]+)<\/a>\s*<div>([^<]*)<\/div>/g;
+        // Ищем карточки в выдаче (надёжный разбор по блокам)
+        const chunks = searchHtml.split('b-content__inline_item"').slice(1);
         const candidates = [];
-        let m;
-        while ((m = itemRegex.exec(searchHtml)) !== null) {
-          candidates.push({ url: m[1], name: m[2].trim(), meta: m[3].trim() });
+        for (const chunk of chunks) {
+          const urlMatch = chunk.match(/data-url="([^"]+)"/) || chunk.match(/b-content__inline_item-link[\s\S]*?<a[^>]+href="([^"]+)"/);
+          const titleMatch = chunk.match(/b-content__inline_item-link[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/);
+          if (urlMatch) {
+            const name = titleMatch ? titleMatch[1].replace(/<[^>]+>/g, "").trim() : "";
+            const meta = chunk.slice(0, 800).replace(/<[^>]+>/g, " ");
+            candidates.push({ url: urlMatch[1], name, meta });
+          }
         }
 
-        if (!candidates.length) return Response.json({ found: false });
+        if (!candidates.length) {
+          return Response.json({ found: false, debug: { status: searchRes.status, len: searchHtml.length } });
+        }
 
         // Предпочитаем совпадение по году
         const best = (year && candidates.find(c => c.meta.includes(year))) || candidates[0];
@@ -59,10 +66,11 @@ export default {
 
         const isSeries = pageHtml.includes("initCDNSeriesEvents");
         const initMatch = pageHtml.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
-        const postId = initMatch ? initMatch[1] : (pageHtml.match(/data-id="(\d+)"/) || [])[1];
-        const defaultTid = initMatch ? initMatch[2] : "110";
+        const urlIdMatch = pageUrl.match(/\/(\d+)-/);
+        const postId = (initMatch && initMatch[1]) || (pageHtml.match(/data-id="(\d+)"/) || [])[1] || (urlIdMatch && urlIdMatch[1]);
+        const defaultTid = (initMatch && initMatch[2]) || "110";
 
-        if (!postId) return Response.json({ found: false });
+        if (!postId) return Response.json({ found: false, debug: { pageUrl, pageLen: pageHtml.length } });
 
         // Парсим список озвучек
         const translators = [];
