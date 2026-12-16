@@ -347,7 +347,8 @@
           const pRes = await nativeFetch(pageUrl);
           const html = pRes.body || "";
           const im = html.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
-          log(`[APK] page status=${pRes.status} len=${html.length} hasInit=${Boolean(im)}`);
+          const snippet = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+          log(`[APK] page status=${pRes.status} len=${html.length} hasInit=${Boolean(im)} | ${snippet}`);
           if (!im) continue;
           const isSeries = html.includes("initCDNSeriesEvents");
           const translators = [];
