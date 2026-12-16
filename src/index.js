@@ -1,4 +1,4 @@
-const KP_BASE = "https://kinopoiskapiunofficial.tech/api";
+const TMDB_BASE = "https://api.themoviedb.org/3";
 
 export default {
   async fetch(request, env, ctx) {
@@ -6,43 +6,74 @@ export default {
     const path = url.pathname;
 
     if (path === "/api/ping") {
-      return Response.json({ ok: true, hasKey: Boolean(env.KP_API_KEY) });
+      return Response.json({ ok: true, hasTmdb: Boolean(env.TMDB_API_KEY) });
+    }
+
+    // Прокси для постеров TMDB (работает быстро и без VPN)
+    if (path === "/api/img") {
+      const p = url.searchParams.get("p");
+      if (!p) return new Response("Missing p", { status: 400 });
+      const size = url.searchParams.get("s") || "w500";
+      const imgRes = await fetch(`https://image.tmdb.org/t/p/${size}${p}`);
+      return new Response(imgRes.body, {
+        headers: {
+          "Content-Type": imgRes.headers.get("Content-Type") || "image/jpeg",
+          "Cache-Control": "public, max-age=604800",
+        },
+      });
     }
 
     if (path.startsWith("/api/")) {
-      if (!env.KP_API_KEY) {
-        return Response.json({ error: "KP_API_KEY не добавлен" }, { status: 500 });
+      if (!env.TMDB_API_KEY) {
+        return Response.json({ error: "TMDB_API_KEY не добавлен" }, { status: 500 });
       }
 
-      // Проверяем кэш Cloudflare перед запросом к КиноПоиску
       const cache = caches.default;
       const cacheKey = new Request(url.toString(), { method: "GET" });
       const cached = await cache.match(cacheKey);
       if (cached) return cached;
 
       try {
-        let data;
-        let ttl = 3600; // по умолчанию 1 час
+        let out;
+        let ttl = 3600;
 
         if (path === "/api/home") {
           const type = url.searchParams.get("type") || "TOP_POPULAR_ALL";
-          const page = url.searchParams.get("page") || "1";
-          data = await kpFetch(`/v2.2/films/collections?type=${type}&page=${page}`, env.KP_API_KEY);
-          ttl = 21600; // 6 часов
+          let endpoint = "/trending/all/week";
+          let forcedMedia = null;
+          if (type === "TOP_POPULAR_MOVIES") { endpoint = "/movie/popular"; forcedMedia = "movie"; }
+          else if (type === "POPULAR_SERIES") { endpoint = "/tv/popular"; forcedMedia = "tv"; }
+          else if (type === "TOP_250_MOVIES") { endpoint = "/movie/top_rated"; forcedMedia = "movie"; }
+
+          const data = await tmdbFetch(endpoint, env.TMDB_API_KEY);
+          out = { items: (data.results || []).filter(i => i.media_type !== "person").map(i => mapItem(i, forcedMedia)) };
+          ttl = 10800; // 3 часа
         } else if (path === "/api/search") {
           const q = url.searchParams.get("q") || "";
           if (!q.trim()) return Response.json({ films: [] });
-          data = await kpFetch(`/v2.1/films/search-by-keyword?keyword=${encodeURIComponent(q)}`, env.KP_API_KEY);
-          ttl = 3600; // 1 час
+          const data = await tmdbFetch(`/search/multi?query=${encodeURIComponent(q)}`, env.TMDB_API_KEY);
+          out = { films: (data.results || []).filter(i => i.media_type !== "person").map(i => mapItem(i)) };
+          ttl = 1800;
         } else if (path.startsWith("/api/movie/")) {
-          const id = path.replace("/api/movie/", "").trim();
-          data = await kpFetch(`/v2.2/films/${id}`, env.KP_API_KEY);
-          ttl = 604800; // 7 дней
+          const rawId = path.replace("/api/movie/", "").trim();
+          const [media, id] = rawId.includes("-") ? rawId.split("-") : ["movie", rawId];
+          const d = await tmdbFetch(`/${media}/${id}`, env.TMDB_API_KEY);
+          out = {
+            nameRu: d.title || d.name,
+            posterUrl: d.poster_path ? `/api/img?s=w500&p=${d.poster_path}` : "",
+            coverUrl: d.backdrop_path ? `/api/img?s=w780&p=${d.backdrop_path}` : "",
+            year: (d.release_date || d.first_air_date || "").slice(0, 4),
+            ratingKinopoisk: d.vote_average ? d.vote_average.toFixed(1) : "",
+            filmLength: d.runtime || (d.episode_run_time && d.episode_run_time[0]) || "",
+            genres: (d.genres || []).map(g => ({ genre: g.name })),
+            description: d.overview || "Описание отсутствует.",
+          };
+          ttl = 86400; // 24 часа
         } else {
           return Response.json({ error: "Unknown endpoint" }, { status: 404 });
         }
 
-        const response = Response.json(data, {
+        const response = Response.json(out, {
           headers: { "Cache-Control": `public, max-age=${ttl}` },
         });
         ctx.waitUntil(cache.put(cacheKey, response.clone()));
@@ -56,13 +87,20 @@ export default {
   },
 };
 
-async function kpFetch(endpoint, apiKey) {
-  const res = await fetch(`${KP_BASE}${endpoint}`, {
-    headers: {
-      "X-API-KEY": apiKey,
-      "Content-Type": "application/json",
-    },
-  });
-  if (!res.ok) throw new Error(`KP API error: ${res.status}`);
+function mapItem(i, forcedMedia = null) {
+  const media = forcedMedia || i.media_type || "movie";
+  return {
+    id: `${media}-${i.id}`,
+    nameRu: i.title || i.name || i.original_title || i.original_name || "Без названия",
+    posterUrlPreview: i.poster_path ? `/api/img?s=w500&p=${i.poster_path}` : "",
+    ratingKinopoisk: i.vote_average ? i.vote_average.toFixed(1) : "",
+    year: (i.release_date || i.first_air_date || "").slice(0, 4),
+  };
+}
+
+async function tmdbFetch(endpoint, apiKey) {
+  const sep = endpoint.includes("?") ? "&" : "?";
+  const res = await fetch(`${TMDB_BASE}${endpoint}${sep}api_key=${apiKey}&language=ru-RU`);
+  if (!res.ok) throw new Error(`TMDB error: ${res.status}`);
   return res.json();
 }
