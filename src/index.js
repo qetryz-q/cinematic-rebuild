@@ -1,5 +1,5 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
-const CACHE_VER = "v4";
+const CACHE_VER = "v8";
 
 export default {
   async fetch(request, env, ctx) {
@@ -22,6 +22,53 @@ export default {
           "Cache-Control": "public, max-age=604800",
         },
       });
+    }
+
+    // Поиск RU-балансеров (Alloha, Collaps, Kodik и др.) через Cloudflare Worker
+    if (path === "/api/players") {
+      const tmdb = url.searchParams.get("tmdb") || "";
+      const title = url.searchParams.get("title") || "";
+      if (!tmdb && !title) return Response.json({ players: [] });
+
+      const cache = caches.default;
+      const cacheKey = new Request(`${url.origin}${url.pathname}${url.search}&_cv=${CACHE_VER}`);
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+
+      let players = [];
+      const endpoints = [];
+      if (tmdb) endpoints.push(`https://kinobox.tv/api/players?tmdb=${encodeURIComponent(tmdb)}`);
+      if (title) endpoints.push(`https://kinobox.tv/api/players?title=${encodeURIComponent(title)}`);
+
+      for (const ep of endpoints) {
+        try {
+          const res = await fetch(ep, {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36",
+              "Referer": "https://kinobox.tv/",
+            },
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : (data.data || []);
+          const valid = list
+            .filter(p => p && p.iframeUrl)
+            .map(p => ({
+              name: p.type || "Плеер",
+              url: p.iframeUrl.startsWith("//") ? `https:${p.iframeUrl}` : p.iframeUrl,
+            }));
+          if (valid.length) {
+            players = valid;
+            break;
+          }
+        } catch {}
+      }
+
+      const response = Response.json({ players }, {
+        headers: { "Cache-Control": "public, max-age=3600" },
+      });
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+      return response;
     }
 
     if (path.startsWith("/api/")) {
