@@ -592,7 +592,13 @@
     function playStream(url, subtitles = []) {
       const streamUrl = url.startsWith("http") ? "/api/proxy?url=" + encodeURIComponent(url) : url;
       log("[PLAYER] proxy play: ..." + url.slice(-45));
-      videoEl.onerror = () => log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
+      videoEl.onerror = async () => {
+        log("[PLAYER] video error code=" + (videoEl.error ? videoEl.error.code : "?"));
+        try {
+          const pr = await fetch(streamUrl, { method: "HEAD" });
+          log("[PROXY] status=" + pr.status + " ct=" + (pr.headers.get("content-type") || "none"));
+        } catch (e) { log("[PROXY] err=" + e.message); }
+      };
       url = streamUrl;
       const keepTime = videoEl.currentTime || 0;
       if (hlsInstance) { hlsInstance.destroy(); hlsInstance = null; }
