@@ -19,11 +19,11 @@ android {
 
     signingConfigs {
         create("fixed") {
-            storeFile = file("cinematic.p12")
+            storeFile = file("cinematic.jks")
             storePassword = "cinematic123"
             keyAlias = "cinematic"
             keyPassword = "cinematic123"
-            storeType = "PKCS12"
+            storeType = "JKS"
         }
     }
 

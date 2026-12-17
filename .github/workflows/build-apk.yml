@@ -34,7 +34,9 @@ jobs:
       - name: Decode Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/cinematic.p12
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/cinematic.p12
+          keytool -importkeystore -srckeystore android/app/cinematic.p12 -srcstoretype PKCS12 -srcstorepass cinematic123 -destkeystore android/app/cinematic.jks -deststoretype JKS -deststorepass cinematic123 -noprompt
 
       - name: Build APK
         env:
