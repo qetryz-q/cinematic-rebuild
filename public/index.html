@@ -389,10 +389,21 @@
     }
 
     async function fetchRezkaStreamSmart(postId, tid, isSeries, mirror) {
-      if (!window.NativeApp) {
+      try {
         const r = await fetch(`/api/rezka/stream?id=${postId}&tid=${tid}&series=${isSeries ? 1 : 0}&mirror=${encodeURIComponent(mirror || "")}`);
-        return r.json();
-      }
+        if (r.ok) {
+          const d = await r.json();
+          if (d && d.ok && d.streams && d.streams.length) {
+            log(`[WORKER] stream tid=${tid} ok (${d.streams.length} qualities)`);
+            d.streams = d.streams.filter(s => !s.quality.includes("<") && !/ultra|2k|4k/i.test(s.quality));
+            return d;
+          }
+          log(`[WORKER] stream miss: ${d?.message || "empty"}`);
+        } else {
+          log(`[WORKER] stream HTTP ${r.status}`);
+        }
+      } catch (e) { log(`[WORKER] stream err: ${e.message}`); }
+      if (!window.NativeApp) return { ok: false, message: "Поток не найден" };
       const body = isSeries
         ? `id=${postId}&translator_id=${tid}&season=1&episode=1&action=get_stream`
         : `id=${postId}&translator_id=${tid}&action=get_movie`;
