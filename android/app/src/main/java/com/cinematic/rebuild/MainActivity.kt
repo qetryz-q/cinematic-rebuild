@@ -71,7 +71,8 @@ class MainActivity : Activity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val host = request?.url?.host ?: return true
+                if (request?.isForMainFrame != true) return false
+                val host = request.url?.host ?: return true
                 return !(host.endsWith("workers.dev") || host == "localhost")
             }
         }

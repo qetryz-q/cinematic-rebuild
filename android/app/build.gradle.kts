@@ -17,6 +17,22 @@ android {
         versionName = appVersionName
     }
 
+    signingConfigs {
+        create("fixed") {
+            storeFile = file("cinematic.p12")
+            storePassword = "cinematic123"
+            keyAlias = "cinematic"
+            keyPassword = "cinematic123"
+            storeType = "PKCS12"
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
+    }
+
     buildFeatures {
         buildConfig = true
     }

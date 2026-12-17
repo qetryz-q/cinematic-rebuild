@@ -768,7 +768,7 @@
       try {
         const info = await fetchRezkaInfoSmart(currentMovie.title, currentMovie.year);
 
-        if (info.kinobox) return; if (!info.found) {
+        if (info.kinobox) { const st = document.getElementById("playerStatus") || document.querySelector(".status-text"); if (st) st.textContent = ""; return; } if (!info.found) {
           playerPanel.innerHTML = '<div class="state-msg">Фильм пока не найден на сервере озвучек.</div>';
           return;
         }
