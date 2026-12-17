@@ -342,7 +342,7 @@
         const r = window.NativeApp
           ? await nativeFetch("http://127.0.0.1:8090/echo")
           : { status: (await fetch("http://127.0.0.1:8090/echo")).status, body: "ok" };
-        log("[TORR] echo status=" + r.status + " ver=" + (r.body || "").trim());
+        log("[TORR] echo status=" + r.status + (r.error ? " err=" + r.error : " ver=" + (r.body || "").trim()));
         return r.status === 200;
       } catch (e) {
         log("[TORR] echo err: " + e.message);
@@ -358,7 +358,7 @@
         : await fetch("http://127.0.0.1:8090/torrents", { method: "POST", headers: { "Content-Type": "application/json" }, body: addBody }).then(async r => ({ status: r.status, body: await r.text() }));
 
       if (res.status !== 200) {
-        log("[TORR] Ошибка добавления: status=" + res.status);
+        log("[TORR] Ошибка добавления: status=" + res.status + (res.error ? " err=" + res.error : ""));
         return;
       }
       const data = JSON.parse(res.body || "{}");
@@ -398,7 +398,7 @@
       box.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:12px 16px;";
       box.innerHTML = "";
       if (!list.length) {
-        box.innerHTML = "<div style="opacity:.7;font-size:13px;">Раздачи не найдены</div>";
+        box.innerHTML = '<div style="opacity:.7;font-size:13px;">Раздачи не найдены</div>';
         return;
       }
       list.slice(0, 20).forEach((t, idx) => {
@@ -429,7 +429,7 @@
         const res = window.NativeApp
           ? await nativeFetch(url)
           : await fetch(url).then(async r => ({ status: r.status, body: await r.text() }));
-        log("[JACRED] status=" + res.status + " len=" + (res.body || "").length);
+        log("[JACRED] status=" + res.status + " len=" + (res.body || "").length + (res.error ? " err=" + res.error : ""));
         if (res.status === 200) {
           const arr = JSON.parse(res.body || "[]");
           const list = (Array.isArray(arr) ? arr : [])
@@ -581,6 +581,7 @@
       currentType = btn.dataset.type;
       sectionTitle.textContent = btn.textContent;
       loadHome(currentType);
+    setTimeout(checkTorrServer, 1500);
     });
 
     searchInput.addEventListener('input', () => {
@@ -734,7 +735,7 @@
       try {
         const info = await fetchRezkaInfoSmart(currentMovie.title, currentMovie.year);
 
-        if (info.kinobox) { const st = document.getElementById("playerStatus") || document.querySelector(".status-text"); if (st) st.textContent = ""; return; } if (!info.found) {
+        if (info.kinobox) { playerPanel.innerHTML = ""; return; } if (!info.found) {
           playerPanel.innerHTML = '<div class="state-msg">Фильм пока не найден на сервере озвучек.</div>';
           return;
         }
