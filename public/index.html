@@ -418,31 +418,53 @@
       });
     }
 
+    const JACRED_HOSTS = [
+      "https://ru.jac.black",
+      "https://jacred.su",
+      "https://jac-red.ru",
+      "https://jr.maxvol.pro"
+    ];
+
+    async function queryJacRed(host, query) {
+      const url = host + "/api/v1.0/torrents?search=" + encodeURIComponent(query);
+      const res = window.NativeApp
+        ? await nativeFetch(url)
+        : await fetch(url).then(async r => ({ status: r.status, body: await r.text() }));
+      const body = (res.body || "").trim();
+      log("[JACRED] " + host.replace("https://", "") + " status=" + res.status + " len=" + body.length + (res.error ? " err=" + res.error : ""));
+      if (res.status !== 200 || !body.startsWith("[")) return null;
+      const arr = JSON.parse(body);
+      return Array.isArray(arr) ? arr : null;
+    }
+
     async function fetchRezkaInfoSmart(title, year) {
       const ok = await checkTorrServer();
       if (!ok) log("[TORR] Внимание: встроенный TorrServer не отвечает на 127.0.0.1:8090");
 
-      const q = encodeURIComponent(year ? `${title} ${year}` : title);
-      const url = `https://jacred.xyz/api/v1.0/torrents?search=${q}`;
-      log("[JACRED] Поиск: " + title + (year ? " (" + year + ")" : ""));
-      try {
-        const res = window.NativeApp
-          ? await nativeFetch(url)
-          : await fetch(url).then(async r => ({ status: r.status, body: await r.text() }));
-        log("[JACRED] status=" + res.status + " len=" + (res.body || "").length + (res.error ? " err=" + res.error : ""));
-        if (res.status === 200) {
-          const arr = JSON.parse(res.body || "[]");
-          const list = (Array.isArray(arr) ? arr : [])
+      const cleanTitle = String(title || "").replace(/[:\-–—]/g, " ").replace(/\s+/g, " ").trim();
+      const qMain = year ? (cleanTitle + " " + year) : cleanTitle;
+      log("[JACRED] Поиск: " + qMain);
+
+      for (const host of JACRED_HOSTS) {
+        try {
+          let arr = await queryJacRed(host, qMain);
+          if (arr === null) continue;
+          if (!arr.length && year) {
+            log("[JACRED] Повтор без года: " + cleanTitle);
+            arr = (await queryJacRed(host, cleanTitle)) || [];
+          }
+          const list = arr
             .filter(t => t && t.magnet && (t.sid || 0) > 0)
             .sort((a, b) => (b.sid || 0) - (a.sid || 0));
           log("[JACRED] Найдено раздач с сидами: " + list.length);
           renderTorrentsList(list);
           if (list.length) playTorrentMagnet(list[0].magnet, list[0].title);
           return { found: false, kinobox: true };
+        } catch (e) {
+          log("[JACRED] " + host.replace("https://", "") + " err: " + e.message);
         }
-      } catch (e) {
-        log("[JACRED] err: " + e.message);
       }
+      renderTorrentsList([]);
       return { found: false, kinobox: true };
     }
 
