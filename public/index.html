@@ -197,6 +197,7 @@
     </div>
     <div class="player-stage" id="playerStage">
       <video id="videoEl" controls playsinline referrerpolicy="no-referrer"></video>
+      <iframe id="iframeEl" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerpolicy="no-referrer" style="display:none;width:100%;height:100%;border:0;background:#000"></iframe>
     </div>
     <div class="player-controls-panel" id="playerPanel">
       <div class="state-msg" id="playerStatus">Поиск озвучек...</div>
@@ -331,7 +332,88 @@
       try { return atob(s); } catch { return ""; }
     }
 
+    
+    function setIframeMode(on, url = "") {
+      const v = document.getElementById("videoEl");
+      const f = document.getElementById("iframeEl");
+      if (!v || !f) return;
+      if (on) {
+        try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+        v.style.display = "none";
+        f.style.display = "block";
+        f.src = url;
+      } else {
+        f.src = "about:blank";
+        f.style.display = "none";
+        v.style.display = "";
+      }
+    }
+
+    function renderBalancers(players) {
+      let bar = document.getElementById("balancerBar");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.id = "balancerBar";
+        bar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px 4px;";
+        const v = document.getElementById("videoEl");
+        if (v && v.parentElement) v.parentElement.insertAdjacentElement("afterend", bar);
+      }
+      bar.innerHTML = "";
+      if (!players.length) { bar.style.display = "none"; return; }
+      bar.style.display = "flex";
+      players.forEach((p, idx) => {
+        const btn = document.createElement("button");
+        btn.textContent = p.type || ("Плеер " + (idx + 1));
+        btn.style.cssText = "border:1px solid rgba(255,255,255,.2);background:" + (idx === 0 ? "var(--primary,#7c4dff)" : "rgba(255,255,255,.08)") + ";color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;";
+        btn.onclick = () => {
+          [...bar.children].forEach(b => b.style.background = "rgba(255,255,255,.08)");
+          btn.style.background = "var(--primary,#7c4dff)";
+          log("[KINOBOX] switch -> " + btn.textContent);
+          setIframeMode(true, p.iframeUrl);
+        };
+        bar.appendChild(btn);
+      });
+    }
+
+    async function fetchKinobox(title, year) {
+      const q = encodeURIComponent(year ? `${title} ${year}` : title);
+      const urls = [
+        `https://kinobox.tv/api/players?title=${encodeURIComponent(title)}`,
+        `https://kinobox.tv/api/players?title=${q}`
+      ];
+      for (const u of urls) {
+        try {
+          let raw = "";
+          if (window.NativeApp) {
+            const res = await nativeFetch(u, "GET", { "Referer": "https://kinobox.tv/" });
+            log(`[KINOBOX] status=${res.status} len=${(res.body||"").length}`);
+            if (res.status !== 200) continue;
+            raw = res.body;
+          } else {
+            const res = await fetch(u);
+            if (!res.ok) continue;
+            raw = await res.text();
+          }
+          const arr = JSON.parse(raw);
+          const list = (Array.isArray(arr) ? arr : (arr.data || [])).filter(p => p && p.iframeUrl);
+          if (list.length) {
+            log(`[KINOBOX] найдено балансеров: ${list.length} (${list.map(p => p.type).join(", ")})`);
+            return list;
+          }
+        } catch (e) { log("[KINOBOX] err: " + e.message); }
+      }
+      return [];
+    }
+
     async function fetchRezkaInfoSmart(title, year) {
+      setIframeMode(false);
+      renderBalancers([]);
+      const kbPlayers = await fetchKinobox(title, year);
+      if (kbPlayers.length) {
+        renderBalancers(kbPlayers);
+        setIframeMode(true, kbPlayers[0].iframeUrl);
+        return { found: false, kinobox: true };
+      }
       if (!window.NativeApp) {
         const r = await fetch(`/api/rezka/info?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || "")}`);
         return r.json();
@@ -676,7 +758,7 @@
       try {
         const info = await fetchRezkaInfoSmart(currentMovie.title, currentMovie.year);
 
-        if (!info.found) {
+        if (info.kinobox) return; if (!info.found) {
           playerPanel.innerHTML = '<div class="state-msg">Фильм пока не найден на сервере озвучек.</div>';
           return;
         }
