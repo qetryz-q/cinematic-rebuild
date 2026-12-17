@@ -24,6 +24,13 @@ jobs:
         with:
           gradle-version: 8.7
 
+      - name: Download Embedded TorrServer (arm64)
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          curl -fSL -o android/app/src/main/jniLibs/arm64-v8a/libtorrserver.so \
+            https://github.com/YouROK/TorrServer/releases/latest/download/TorrServer-android-arm64
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libtorrserver.so
+
       - name: Decode Keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

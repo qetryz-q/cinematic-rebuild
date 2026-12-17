@@ -31,6 +31,7 @@ class MainActivity : Activity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private val executor = Executors.newCachedThreadPool()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var torrProcess: Process? = null
 
     private val appUrl = "https://cinematic-rebuild.savostam11.workers.dev"
     private val commonUa = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
@@ -101,6 +102,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         setContentView(rootLayout)
+        startEmbeddedTorrServer()
         webView.loadUrl(appUrl)
     }
 
@@ -113,6 +115,25 @@ class MainActivity : Activity() {
         } else {
             super.onBackPressed()
         }
+    }
+
+    private fun startEmbeddedTorrServer() {
+        executor.execute {
+            try {
+                val bin = File(applicationInfo.nativeLibraryDir, "libtorrserver.so")
+                if (!bin.exists()) return@execute
+                val dataDir = File(filesDir, "torrserver").apply { mkdirs() }
+                torrProcess?.destroy()
+                torrProcess = ProcessBuilder(bin.absolutePath, "-p", "8090", "-d", dataDir.absolutePath)
+                    .redirectErrorStream(true)
+                    .start()
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onDestroy() {
+        torrProcess?.destroy()
+        super.onDestroy()
     }
 
     private fun evalJs(js: String) {

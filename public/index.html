@@ -333,151 +333,117 @@
     }
 
     
-    function setIframeMode(on, url = "") {
-      const v = document.getElementById("videoEl");
-      const f = document.getElementById("iframeEl");
-      if (!v || !f) return;
-      if (on) {
-        try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
-        v.style.display = "none";
-        f.style.display = "block";
-        f.src = url;
-      } else {
-        f.src = "about:blank";
-        f.style.display = "none";
-        v.style.display = "";
+    
+    function setIframeMode() {}
+    function renderBalancers() {}
+
+    async function checkTorrServer() {
+      try {
+        const r = window.NativeApp
+          ? await nativeFetch("http://127.0.0.1:8090/echo")
+          : { status: (await fetch("http://127.0.0.1:8090/echo")).status, body: "ok" };
+        log("[TORR] echo status=" + r.status + " ver=" + (r.body || "").trim());
+        return r.status === 200;
+      } catch (e) {
+        log("[TORR] echo err: " + e.message);
+        return false;
       }
     }
 
-    function renderBalancers(players) {
-      let bar = document.getElementById("balancerBar");
-      if (!bar) {
-        bar = document.createElement("div");
-        bar.id = "balancerBar";
-        bar.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px 4px;";
-        const v = document.getElementById("videoEl");
-        if (v && v.parentElement) v.parentElement.insertAdjacentElement("afterend", bar);
+    async function playTorrentMagnet(magnet, title) {
+      log("[TORR] Добавление раздачи в встроенный TorrServer...");
+      const addBody = JSON.stringify({ action: "add", link: magnet, title: title || "Video", save_to_db: false });
+      const res = window.NativeApp
+        ? await nativeFetch("http://127.0.0.1:8090/torrents", "POST", { "Content-Type": "application/json" }, addBody)
+        : await fetch("http://127.0.0.1:8090/torrents", { method: "POST", headers: { "Content-Type": "application/json" }, body: addBody }).then(async r => ({ status: r.status, body: await r.text() }));
+
+      if (res.status !== 200) {
+        log("[TORR] Ошибка добавления: status=" + res.status);
+        return;
       }
-      bar.innerHTML = "";
-      if (!players.length) { bar.style.display = "none"; return; }
-      bar.style.display = "flex";
-      players.forEach((p, idx) => {
+      const data = JSON.parse(res.body || "{}");
+      const hash = data.hash;
+      if (!hash) { log("[TORR] Не получен hash"); return; }
+
+      // Берём самый крупный видеофайл в раздаче (или index=1)
+      let fileIdx = 1;
+      const stats = data.file_stats || [];
+      if (stats.length) {
+        const videoFiles = stats.filter(f => /\.(mp4|mkv|avi|mov|webm)$/i.test(f.path || ""));
+        const best = (videoFiles.length ? videoFiles : stats).sort((a, b) => (b.length || 0) - (a.length || 0))[0];
+        if (best && best.id) fileIdx = best.id;
+      }
+
+      const streamUrl = `http://127.0.0.1:8090/stream/video.mp4?link=${hash}&index=${fileIdx}&play`;
+      log("[TORR] Стрим: " + streamUrl);
+      const v = document.getElementById("videoEl");
+      const f = document.getElementById("iframeEl");
+      if (f) { f.src = "about:blank"; f.style.display = "none"; }
+      if (v) {
+        v.style.display = "";
+        v.onerror = () => log("[PLAYER] video error code=" + (v.error ? v.error.code : "?"));
+        v.src = streamUrl;
+        v.play().catch(() => {});
+      }
+    }
+
+    function renderTorrentsList(list) {
+      let box = document.getElementById("balancerBar");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "balancerBar";
+        const v = document.getElementById("videoEl");
+        if (v && v.parentElement) v.parentElement.insertAdjacentElement("afterend", box);
+      }
+      box.style.cssText = "display:flex;flex-direction:column;gap:8px;padding:12px 16px;";
+      box.innerHTML = "";
+      if (!list.length) {
+        box.innerHTML = "<div style="opacity:.7;font-size:13px;">Раздачи не найдены</div>";
+        return;
+      }
+      list.slice(0, 20).forEach((t, idx) => {
         const btn = document.createElement("button");
-        btn.textContent = p.type || ("Плеер " + (idx + 1));
-        btn.style.cssText = "border:1px solid rgba(255,255,255,.2);background:" + (idx === 0 ? "var(--primary,#7c4dff)" : "rgba(255,255,255,.08)") + ";color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;";
+        const gb = t.size ? (t.size / 1073741824).toFixed(2) + " ГБ" : "";
+        const q = t.quality ? t.quality + "p" : "";
+        const seeds = t.sid != null ? "👤 " + t.sid : "";
+        btn.innerHTML = `<div style="font-weight:600;font-size:13px;text-align:left;line-height:1.3">${t.title}</div>
+          <div style="font-size:11px;opacity:.75;margin-top:4px;display:flex;gap:10px"><span>${q}</span><span>${gb}</span><span>${seeds}</span><span>${t.tracker || ""}</span></div>`;
+        btn.style.cssText = "border:1px solid rgba(255,255,255,.15);background:" + (idx === 0 ? "rgba(124,77,255,.28)" : "rgba(255,255,255,.06)") + ";color:#fff;padding:10px 12px;border-radius:12px;cursor:pointer;width:100%;";
         btn.onclick = () => {
-          [...bar.children].forEach(b => b.style.background = "rgba(255,255,255,.08)");
-          btn.style.background = "var(--primary,#7c4dff)";
-          log("[KINOBOX] switch -> " + btn.textContent);
-          setIframeMode(true, p.iframeUrl);
+          [...box.children].forEach(b => b.style.background = "rgba(255,255,255,.06)");
+          btn.style.background = "rgba(124,77,255,.35)";
+          playTorrentMagnet(t.magnet, t.title);
         };
-        bar.appendChild(btn);
+        box.appendChild(btn);
       });
     }
 
-    async function fetchKinobox(title, year) {
-      const tmdbId = (typeof currentMovie !== "undefined" && currentMovie && currentMovie.id) ? currentMovie.id : "";
-      const isTv = (typeof currentMovie !== "undefined" && currentMovie && (currentMovie.media_type === "tv" || currentMovie.first_air_date));
-      const urls = [];
-      if (tmdbId) urls.push(`https://api.kinobox.tv/api/players?tmdb=${tmdbId}&title=${encodeURIComponent(title)}`);
-      urls.push(`https://api.kinobox.tv/api/players?title=${encodeURIComponent(title)}`);
-
-      let list = [];
-      for (const u of urls) {
-        try {
-          let raw = "";
-          if (window.NativeApp) {
-            const res = await nativeFetch(u, "GET", { "Referer": "https://kinobox.tv/", "Origin": "https://kinobox.tv" });
-            log(`[KINOBOX] status=${res.status} len=${(res.body||"").length}`);
-            if (res.status !== 200) continue;
-            raw = res.body;
-          } else {
-            const res = await fetch(u);
-            if (!res.ok) continue;
-            raw = await res.text();
-          }
-          const arr = JSON.parse(raw);
-          list = (Array.isArray(arr) ? arr : (arr.data || [])).filter(p => p && p.iframeUrl);
-          if (list.length) {
-            log(`[KINOBOX] найдено балансеров: ${list.length} (${list.map(p => p.type).join(", ")})`);
-            break;
-          }
-        } catch (e) { log("[KINOBOX] err: " + e.message); }
-      }
-
-      if (tmdbId) {
-        const type = isTv ? "tv" : "movie";
-        list.push(
-          { type: "VidSrc (Orig+Sub)", iframeUrl: `https://vidsrc.cc/v2/embed/${type}/${tmdbId}` },
-          { type: "VidSrc.me", iframeUrl: `https://vidsrc.me/embed/${type}?tmdb=${tmdbId}` }
-        );
-      }
-      return list;
-    }
-
     async function fetchRezkaInfoSmart(title, year) {
-      setIframeMode(false);
-      renderBalancers([]);
-      const kbPlayers = await fetchKinobox(title, year);
-      if (kbPlayers.length) {
-        renderBalancers(kbPlayers);
-        setIframeMode(true, kbPlayers[0].iframeUrl);
-        return { found: false, kinobox: true };
+      const ok = await checkTorrServer();
+      if (!ok) log("[TORR] Внимание: встроенный TorrServer не отвечает на 127.0.0.1:8090");
+
+      const q = encodeURIComponent(year ? `${title} ${year}` : title);
+      const url = `https://jacred.xyz/api/v1.0/torrents?search=${q}`;
+      log("[JACRED] Поиск: " + title + (year ? " (" + year + ")" : ""));
+      try {
+        const res = window.NativeApp
+          ? await nativeFetch(url)
+          : await fetch(url).then(async r => ({ status: r.status, body: await r.text() }));
+        log("[JACRED] status=" + res.status + " len=" + (res.body || "").length);
+        if (res.status === 200) {
+          const arr = JSON.parse(res.body || "[]");
+          const list = (Array.isArray(arr) ? arr : [])
+            .filter(t => t && t.magnet && (t.sid || 0) > 0)
+            .sort((a, b) => (b.sid || 0) - (a.sid || 0));
+          log("[JACRED] Найдено раздач с сидами: " + list.length);
+          renderTorrentsList(list);
+          if (list.length) playTorrentMagnet(list[0].magnet, list[0].title);
+          return { found: false, kinobox: true };
+        }
+      } catch (e) {
+        log("[JACRED] err: " + e.message);
       }
-      if (!window.NativeApp) {
-        const r = await fetch(`/api/rezka/info?title=${encodeURIComponent(title)}&year=${encodeURIComponent(year || "")}`);
-        return r.json();
-      }
-      log(`[APK] Поиск Rezka: ${title} (${year})`);
-      for (const mirror of APK_MIRRORS) {
-        try {
-          const sRes = await nativeFetch(`${mirror}/search/?do=search&subaction=search&q=${encodeURIComponent(title)}`);
-          log(`[APK] ${mirror} search status=${sRes.status} len=${(sRes.body||"").length}`);
-          if (sRes.status !== 200 || !sRes.body) continue;
-          const chunks = sRes.body.split('b-content__inline_item"').slice(1);
-          const cands = [];
-          for (const ch of chunks) {
-            const u = ch.match(/data-url="([^"]+)"/) || ch.match(/b-content__inline_item-link[\s\S]*?<a[^>]+href="([^"]+)"/);
-            if (u) cands.push({ url: u[1], meta: ch.slice(0, 800).replace(/<[^>]+>/g, " ") });
-          }
-          if (!cands.length) continue;
-          const best = (year && cands.find(c => c.meta.includes(year))) || cands[0];
-          const pageUrl = best.url.startsWith("http") ? best.url : mirror + best.url;
-          let pRes = await nativeFetch(pageUrl);
-          let html = pRes.body || "";
-          if ((html.includes("Anubis") || html.includes("не бот")) && window.NativeApp.fetchPageWithJs) {
-            log(`[APK] Обход Anubis через скрытый WebView...`);
-            pRes = await nativeFetchWithJs(pageUrl);
-            html = pRes.body || "";
-          }
-          const im = html.match(/initCDN(?:Movies|Series)Events\(\s*(\d+)\s*,\s*(\d+)/);
-          const snippet = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
-          log(`[APK] page status=${pRes.status} len=${html.length} hasInit=${Boolean(im)} | ${snippet}`);
-          if (!im) continue;
-          const isSeries = html.includes("initCDNSeriesEvents");
-          const translators = [];
-          const trBlock = html.match(/<ul[^>]*id=["']translators-list["'][\s\S]*?<\/ul>/i);
-          const trSource = trBlock ? trBlock[0] : html;
-          const liRe = /<(?:li|a|option|div)[^>]*data-translator_id=["'](\d+)["'][^>]*>([\s\S]*?)<\/(?:li|a|option|div)>/gi;
-          let tm;
-          const seenTr = new Set();
-          while ((tm = liRe.exec(trSource)) !== null) {
-            const name = tm[2].replace(/<[^>]+>/g, "").trim();
-            if (name && !seenTr.has(tm[1])) {
-              seenTr.add(tm[1]);
-              translators.push({ id: tm[1], name });
-            }
-          }
-          if (!translators.length) translators.push({ id: im[2], name: "Основная озвучка" });
-          if (translators.length <= 1) {
-            const idxT = html.indexOf("translator");
-            if (idxT > -1) log("[APK] tr-html: " + html.slice(Math.max(0, idxT - 40), idxT + 200).replace(/\s+/g, " "));
-          }
-          log(`[APK] Найдено озвучек: ${translators.length}`);
-          return { found: true, postId: im[1], isSeries, translators, mirror };
-        } catch (e) { log(`[APK] ${mirror} err: ${e.message}`); }
-      }
-      return { found: false };
+      return { found: false, kinobox: true };
     }
 
     async function fetchRezkaStreamSmart(postId, tid, isSeries, mirror) {
