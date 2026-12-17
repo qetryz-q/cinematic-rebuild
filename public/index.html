@@ -376,16 +376,18 @@
     }
 
     async function fetchKinobox(title, year) {
-      const q = encodeURIComponent(year ? `${title} ${year}` : title);
-      const urls = [
-        `https://kinobox.tv/api/players?title=${encodeURIComponent(title)}`,
-        `https://kinobox.tv/api/players?title=${q}`
-      ];
+      const tmdbId = (typeof currentMovie !== "undefined" && currentMovie && currentMovie.id) ? currentMovie.id : "";
+      const isTv = (typeof currentMovie !== "undefined" && currentMovie && (currentMovie.media_type === "tv" || currentMovie.first_air_date));
+      const urls = [];
+      if (tmdbId) urls.push(`https://api.kinobox.tv/api/players?tmdb=${tmdbId}&title=${encodeURIComponent(title)}`);
+      urls.push(`https://api.kinobox.tv/api/players?title=${encodeURIComponent(title)}`);
+
+      let list = [];
       for (const u of urls) {
         try {
           let raw = "";
           if (window.NativeApp) {
-            const res = await nativeFetch(u, "GET", { "Referer": "https://kinobox.tv/" });
+            const res = await nativeFetch(u, "GET", { "Referer": "https://kinobox.tv/", "Origin": "https://kinobox.tv" });
             log(`[KINOBOX] status=${res.status} len=${(res.body||"").length}`);
             if (res.status !== 200) continue;
             raw = res.body;
@@ -395,14 +397,22 @@
             raw = await res.text();
           }
           const arr = JSON.parse(raw);
-          const list = (Array.isArray(arr) ? arr : (arr.data || [])).filter(p => p && p.iframeUrl);
+          list = (Array.isArray(arr) ? arr : (arr.data || [])).filter(p => p && p.iframeUrl);
           if (list.length) {
             log(`[KINOBOX] найдено балансеров: ${list.length} (${list.map(p => p.type).join(", ")})`);
-            return list;
+            break;
           }
         } catch (e) { log("[KINOBOX] err: " + e.message); }
       }
-      return [];
+
+      if (tmdbId) {
+        const type = isTv ? "tv" : "movie";
+        list.push(
+          { type: "VidSrc (Orig+Sub)", iframeUrl: `https://vidsrc.cc/v2/embed/${type}/${tmdbId}` },
+          { type: "VidSrc.me", iframeUrl: `https://vidsrc.me/embed/${type}?tmdb=${tmdbId}` }
+        );
+      }
+      return list;
     }
 
     async function fetchRezkaInfoSmart(title, year) {
